@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>WWTP Check – ระบบเช็คระบบบำบัดน้ำเสีย</title>
+<meta name="theme-color" content="#0B3D4F">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="WWTP Check">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600&family=Prompt:wght@500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div class="aurora" aria-hidden="true"><div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div></div>
+
+<!-- ===== หน้าเข้าสู่ระบบ ===== -->
+<section id="login" class="login" hidden>
+  <div class="login-card up">
+    <div class="login-hero">
+      <div class="brand">
+        <div class="brand-logo"><svg class="ico" style="width:24px;height:24px" viewBox="0 0 24 24" fill="none" stroke="#0B3D4F" stroke-width="2.2" stroke-linecap="round"><path d="M12 2.5s-6 6.6-6 11a6 6 0 0 0 12 0c0-4.4-6-11-6-11z"/><path d="M9 14.5a3 3 0 0 0 3 3"/></svg></div>
+        <div><div style="font-family:var(--head);font-weight:600;font-size:17px;color:#fff">WWTP Check</div><div class="small" style="color:#A9D9DD" data-hospital>โรงพยาบาลศรีสาคร</div></div>
+      </div>
+      <h1>ระบบเช็คระบบ<br><span>บำบัดน้ำเสีย</span></h1>
+      <p>บันทึกผลตรวจประจำวัน เก็บผลตรวจจากศูนย์ตรวจคุณภาพน้ำ และติดตามแนวโน้มได้ในที่เดียว ใช้ได้ทั้งคอมและมือถือ</p>
+      <div class="tags" style="margin-top:22px"><span class="tag">บันทึกรายวัน</span><span class="tag">ผลแล็บรายเดือน</span><span class="tag">แจ้งเตือนค่าเกิน</span></div>
+      <div class="ripples" aria-hidden="true"><span class="rip"></span><span class="rip"></span><span class="rip"></span></div>
+      <div class="wave-box" style="height:130px" aria-hidden="true">
+        <svg class="wv2" height="130" viewBox="0 0 2400 130" preserveAspectRatio="none"><path d="M0 60 Q150 20 300 60 T600 60 T900 60 T1200 60 T1500 60 T1800 60 T2100 60 T2400 60 V130 H0Z" fill="rgba(92,200,208,.2)"/></svg>
+        <svg class="wv" height="90" viewBox="0 0 2400 90" preserveAspectRatio="none"><path d="M0 45 Q150 80 300 45 T600 45 T900 45 T1200 45 T1500 45 T1800 45 T2100 45 T2400 45 V90 H0Z" class="wave-fill" fill="rgba(92,200,208,.38)"/></svg>
+      </div>
+    </div>
+    <form class="login-form" id="loginForm" autocomplete="on">
+      <h2 style="font-size:28px;margin-bottom:6px">ยินดีต้อนรับ</h2>
+      <p class="muted small" style="margin:0 0 24px">เข้าสู่ระบบด้วยบัญชีที่ได้รับจากผู้ดูแลระบบ</p>
+      <label class="field">ชื่อผู้ใช้
+        <span class="input"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="#4E6B77" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg><input name="username" autocomplete="username" autocapitalize="none" required placeholder="เช่น asri"></span>
+      </label>
+      <label class="field" style="margin-top:14px">รหัสผ่าน
+        <span class="input"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="#4E6B77" stroke-width="2" stroke-linecap="round"><rect x="4" y="10" width="16" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg><input name="password" type="password" autocomplete="current-password" required placeholder="••••••••">
+        <button type="button" class="btn-icon" id="togglePw" aria-label="แสดงรหัสผ่าน" style="border:0;background:transparent;width:36px;height:36px;cursor:pointer;color:#4E6B77"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></button></span>
+      </label>
+      <label style="display:flex;align-items:center;gap:8px;margin:14px 0 22px;font-size:14px;color:var(--muted)"><input type="checkbox" name="remember" checked style="width:18px;height:18px;accent-color:#0E7C86">จดจำฉันไว้ในเครื่องนี้ (30 วัน)</label>
+      <button class="btn btn-primary btn-lg btn-block" type="submit" id="loginBtn">เข้าสู่ระบบ
+        <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+      <div id="loginErr" class="err" hidden></div>
+      <p class="xs" style="margin:22px 0 0;color:var(--soft);text-align:center">ลืมรหัสผ่านหรือยังไม่มีบัญชี ติดต่อผู้ดูแลระบบ<br>บนมือถือ: กด "เพิ่มไปยังหน้าจอโฮม" เพื่อใช้งานเหมือนแอป</p>
+    </form>
+  </div>
+</section>
+
+<!-- ===== ตัวแอป ===== -->
+<div id="app" class="app" hidden>
+  <nav class="side glass" aria-label="เมนูหลัก">
+    <div class="brand">
+      <div class="brand-logo dark"><svg class="ico" style="width:22px;height:22px" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"><path d="M12 2.5s-6 6.6-6 11a6 6 0 0 0 12 0c0-4.4-6-11-6-11z"/></svg></div>
+      <div><div style="font-family:var(--head);font-weight:600">WWTP Check</div><div class="xs muted" data-hospital>โรงพยาบาลศรีสาคร</div></div>
+    </div>
+    <div id="sideNav"></div>
+    <div class="me">
+      <button class="avatar" id="meAvatar" aria-label="บัญชีของฉัน">?</button>
+      <div style="flex:1;min-width:0"><div class="small" id="meName" style="font-size:14px">-</div><div class="xs muted" id="meRole">-</div></div>
+      <button class="btn-icon btn" data-logout aria-label="ออกจากระบบ" style="border:0;background:transparent"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 16l-4-4 4-4M6 12h10"/></svg></button>
+    </div>
+  </nav>
+
+  <header class="topbar">
+    <div class="blob" aria-hidden="true"></div>
+    <div class="topbar-row">
+      <div style="min-width:0"><div class="small" style="color:#A9D9DD" id="mSub">-</div><div style="font-family:var(--head);font-weight:600;font-size:22px" id="mTitle">-</div></div>
+      <button class="btn btn-icon" id="mAvatar" aria-label="บัญชีของฉัน"><svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg></button>
+    </div>
+    <div class="wave-box" style="height:50px" aria-hidden="true"><svg class="wv" height="50" viewBox="0 0 1560 50" preserveAspectRatio="none"><path d="M0 25 Q97 5 195 25 T390 25 T585 25 T780 25 T975 25 T1170 25 T1365 25 T1560 25 V50 H0Z" fill="#E9F3F4"/></svg></div>
+  </header>
+
+  <main class="main" id="page"></main>
+
+  <nav class="bottom-nav" id="bottomNav" aria-label="เมนูล่าง"></nav>
+</div>
+
+<div class="toasts" id="toasts" aria-live="polite"></div>
+<div id="modalRoot"></div>
+<div class="loading" id="loading" hidden><div class="ripples"><span class="rip"></span><span class="rip"></span><span class="rip"></span></div></div>
+
+<script src="js/config.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
