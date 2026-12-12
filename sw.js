@@ -1,5 +1,6 @@
-// Service worker: ทำให้ติดตั้งเป็นแอปได้ และเปิดหน้าเว็บได้เร็วขึ้น (ข้อมูลยังดึงสดจาก Google Sheets เสมอ)
-const CACHE = 'wwtp-v1';
+// Service worker: ทำให้ติดตั้งเป็นแอปได้ และเปิดหน้าเว็บได้ทันที
+// ไฟล์หน้าเว็บ: แสดงจากเครื่องก่อน แล้วอัปเดตเบื้องหลัง (ข้อมูลยังดึงสดจาก Google Sheets เสมอ)
+const CACHE = 'wwtp-v2';
 const SHELL = ['./', 'index.html', 'css/style.css', 'js/app.js', 'js/config.js', 'manifest.webmanifest', 'icons/icon-192.png'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => {
@@ -8,7 +9,9 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return; // ไม่แตะคำขอไป Google
-  e.respondWith(fetch(e.request).then((res) => {
-    const copy = res.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); return res;
-  }).catch(() => caches.match(e.request)));
+  e.respondWith(caches.open(CACHE).then(async (c) => {
+    const hit = await c.match(e.request, { ignoreSearch: true });
+    const net = fetch(e.request).then((res) => { if (res.ok) c.put(e.request, res.clone()); return res; }).catch(() => hit);
+    return hit || net;
+  }));
 });
