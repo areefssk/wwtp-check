@@ -94,29 +94,120 @@
     return j.data;
   }
 
+  /* ---------------- แคชในเครื่อง: เปิดหน้าได้ทันที แล้วค่อยอัปเดตข้อมูลล่าสุด ---------------- */
+  const MEM = {};
+  const cacheGet = (k) => {
+    if (MEM[k]) return MEM[k];
+    try { const v = localStorage.getItem('wc_' + k); if (v) return (MEM[k] = JSON.parse(v)); } catch (e) { /* ignore */ }
+    return null;
+  };
+  const cacheSet = (k, v) => { MEM[k] = v; try { localStorage.setItem('wc_' + k, JSON.stringify(v)); } catch (e) { /* เต็ม */ } };
+  const cacheDrop = (...prefixes) => {
+    Object.keys(MEM).forEach((k) => { if (!prefixes.length || prefixes.some((p) => k.indexOf(p) === 0)) delete MEM[k]; });
+    Object.keys(localStorage).forEach((k) => {
+      if (k.indexOf('wc_') === 0 && (!prefixes.length || prefixes.some((p) => k.indexOf('wc_' + p) === 0))) localStorage.removeItem(k);
+    });
+  };
+  /** แสดงข้อมูลจากแคชก่อน (ถ้ามี) แล้วดึงข้อมูลใหม่มาแทนแบบไม่กระตุก */
+  async function swr(key, action, payload, draw, alive) {
+    const cached = cacheGet(key);
+    if (cached) draw(cached, false);
+    let fresh;
+    try { fresh = await api(action, payload); } catch (e) {
+      if (cached && e.code !== 401) { toast('เชื่อมต่อไม่ได้ – แสดงข้อมูลล่าสุดที่บันทึกไว้', true); return; }
+      throw e;
+    }
+    const changed = !cached || JSON.stringify(cached) !== JSON.stringify(fresh);
+    cacheSet(key, fresh);
+    if (changed && (!alive || alive())) draw(fresh, !!cached);
+  }
+  const prefetch = (key, action, payload) => api(action, payload).then((d) => cacheSet(key, d)).catch(() => {});
+  const histKey = (h, page) => 'hist:' + [h.from, h.to, h.q, page].join('|');
+
   /* ---------------- UI ช่วย ---------------- */
   function toast(msg, isErr) {
     const t = document.createElement('div');
     t.className = 'toast' + (isErr ? ' err' : '');
     t.innerHTML = ic(isErr ? 'warn' : 'check', 18) + '<span>' + esc(msg) + '</span>';
-    $('#toasts').appendChild(t);
-    setTimeout(() => { t.style.transition = 'opacity .3s'; t.style.opacity = '0'; setTimeout(() => t.remove(), 300); }, isErr ? 5200 : 3200);
+    const box = $('#toasts');
+    while (box.children.length > 2) box.firstElementChild.remove();
+    box.appendChild(t);
+    const hide = () => { t.classList.add('out'); setTimeout(() => t.remove(), 260); };
+    t.addEventListener('click', hide);
+    setTimeout(hide, isErr ? 5200 : 2800);
   }
   const loading = (on) => { $('#loading').hidden = !on; };
+
+  const isMobile = () => window.matchMedia('(max-width:900px)').matches;
 
   function modal(html, onMount) {
     const bg = document.createElement('div');
     bg.className = 'modal-bg';
-    bg.innerHTML = '<div class="modal pop" role="dialog" aria-modal="true">' + html + '</div>';
-    const close = () => { bg.remove(); document.removeEventListener('keydown', onKey); };
+    bg.innerHTML = '<div class="modal" role="dialog" aria-modal="true">' + html + '</div>';
+    const box = bg.firstElementChild;
+    let closed = false;
+    const close = () => {
+      if (closed) return; closed = true;
+      document.removeEventListener('keydown', onKey);
+      bg.classList.add('closing');
+      setTimeout(() => bg.remove(), 240);
+    };
     const onKey = (e) => { if (e.key === 'Escape') close(); };
     bg.addEventListener('click', (e) => { if (e.target === bg) close(); });
     document.addEventListener('keydown', onKey);
     $('#modalRoot').appendChild(bg);
     $$('[data-close]', bg).forEach((b) => b.addEventListener('click', close));
+
+    // มือถือ: ปัดแผ่นป๊อปอัปลงเพื่อปิด
+    let y0 = null, dy = 0;
+    box.addEventListener('touchstart', (e) => {
+      if (!isMobile() || box.scrollTop > 0 || e.touches[0].clientY - box.getBoundingClientRect().top > 80) return;
+      y0 = e.touches[0].clientY; dy = 0; box.classList.add('dragging'); box.classList.remove('settle');
+    }, { passive: true });
+    box.addEventListener('touchmove', (e) => {
+      if (y0 === null) return;
+      dy = Math.max(0, e.touches[0].clientY - y0);
+      box.style.transform = 'translateY(' + dy + 'px)';
+    }, { passive: true });
+    box.addEventListener('touchend', () => {
+      if (y0 === null) return;
+      y0 = null; box.classList.remove('dragging');
+      if (dy > 110) { box.style.transform = ''; close(); return; }
+      box.classList.add('settle'); box.style.transform = '';
+    });
+
     if (onMount) onMount(bg, close);
     return close;
   }
+
+  function successPop(title, sub) {
+    const sparks = ['#5CC8D0', '#7FE3E9', '#A9B6FF', '#B9F2DA', '#5CC8D0', '#FDBA8C', '#7FE3E9', '#A9B6FF']
+      .map((c, i) => `<i style="--c:${c};--a:${i * 45}deg"></i>`).join('');
+    return new Promise((resolve) => {
+      const close = modal(`<div class="done"><div class="done-ic"><span class="burst"></span>${sparks}<span class="c"></span>
+        <svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path pathLength="1" d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
+        <h2>${esc(title)}</h2><p class="muted small" style="margin:6px 0 0">${esc(sub || '')}</p></div>`);
+      setTimeout(() => { close(); resolve(); }, 1500);
+    });
+  }
+
+  // วงคลื่นเมื่อแตะปุ่ม (ใช้ transform จึงไม่หน่วง)
+  document.addEventListener('pointerdown', (e) => {
+    const host = e.target.closest('.btn,.chip,.mo,.nav');
+    if (!host || host.disabled || document.body.classList.contains('lite')) return;
+    const r = host.getBoundingClientRect();
+    const d = Math.max(r.width, r.height) * 2.2;
+    const s = document.createElement('span');
+    s.className = 'rp';
+    s.style.cssText = `width:${d}px;height:${d}px;left:${e.clientX - r.left - d / 2}px;top:${e.clientY - r.top - d / 2}px`;
+    host.appendChild(s);
+    setTimeout(() => s.remove(), 650);
+  }, { passive: true });
+
+  const btnBusy = (btn, on, label) => {
+    if (on) { btn.dataset.html = btn.innerHTML; btn.disabled = true; btn.innerHTML = '<span class="spinner"></span>' + esc(label || 'กำลังบันทึก…'); }
+    else { btn.disabled = false; if (btn.dataset.html) btn.innerHTML = btn.dataset.html; }
+  };
   const modalHead = (title) => `<div class="modal-head"><h2>${esc(title)}</h2><button class="btn btn-icon" data-close aria-label="ปิด">${ic('x')}</button></div>`;
 
   function confirmBox(title, text, okLabel, danger) {
@@ -212,7 +303,8 @@
   }
   function logout() {
     ['wwtp_token', 'wwtp_user'].forEach((k) => { localStorage.removeItem(k); sessionStorage.removeItem(k); });
-    state.token = ''; state.user = null;
+    state.token = ''; state.user = null; navBuilt = '';
+    cacheDrop();
     $('#app').hidden = true; $('#login').hidden = false;
     $$('.modal-bg').forEach((m) => m.remove());
   }
@@ -246,12 +338,24 @@
   };
   const isAdmin = () => state.user && state.user.role === 'admin';
 
+  const BOTTOM = [['dashboard', 'หน้าหลัก'], ['check', 'บันทึก'], ['lab', 'ผลแล็บ'], ['history', 'ประวัติ']];
+  let navBuilt = '';
   function renderNav(cur) {
-    const link = (k) => `<a class="nav ${k === cur ? 'on' : ''}" href="#/${k}">${ic(PAGES[k].icon)}${PAGES[k].title}</a>`;
-    $('#sideNav').innerHTML = ['dashboard', 'check', 'lab', 'history'].map(link).join('') +
-      (isAdmin() ? '<div class="nav-label">ผู้ดูแลระบบ</div>' + ['users', 'settings'].map(link).join('') : '');
-    $('#bottomNav').innerHTML = [['dashboard', 'หน้าหลัก'], ['check', 'บันทึก'], ['lab', 'ผลแล็บ'], ['history', 'ประวัติ']]
-      .map(([k, l]) => `<a href="#/${k}" class="${k === cur ? 'on' : ''}"><span>${ic(PAGES[k].icon, 20)}</span>${l}</a>`).join('');
+    // สร้างเมนูครั้งเดียว แล้วสลับแค่ตัวที่เลือก (แคปซูลเมนูล่างจึงเลื่อนได้นุ่ม)
+    const sig = (state.user && state.user.username) + '|' + isAdmin();
+    if (navBuilt !== sig) {
+      const link = (k) => `<a class="nav" data-nav="${k}" href="#/${k}">${ic(PAGES[k].icon)}${PAGES[k].title}</a>`;
+      $('#sideNav').innerHTML = ['dashboard', 'check', 'lab', 'history'].map(link).join('') +
+        (isAdmin() ? '<div class="nav-label">ผู้ดูแลระบบ</div>' + ['users', 'settings'].map(link).join('') : '');
+      $('#bottomNav').innerHTML = '<i class="bn-ind" aria-hidden="true"></i>' +
+        BOTTOM.map(([k, l]) => `<a href="#/${k}" data-nav="${k}"><span>${ic(PAGES[k].icon, 20)}</span>${l}</a>`).join('');
+      navBuilt = sig;
+    }
+    $$('[data-nav]').forEach((a) => a.classList.toggle('on', a.dataset.nav === cur));
+    const bi = BOTTOM.findIndex((b) => b[0] === cur);
+    const ind = $('.bn-ind');
+    ind.style.opacity = bi < 0 ? '0' : '1';
+    if (bi >= 0) ind.style.transform = 'translateX(' + bi * 100 + '%)';
     const u = state.user || {};
     $('#meAvatar').textContent = (u.displayName || '?').trim().charAt(0);
     $('#meName').textContent = u.displayName || '-';
@@ -266,19 +370,40 @@
     $('#mTitle').textContent = key === 'dashboard' ? 'สวัสดี คุณ' + ((state.user && state.user.displayName) || '') : PAGES[key].title;
     $('#mSub').textContent = new Date().toLocaleDateString('th-TH', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
     const el = $('#page');
+    const nav = ++navSeq;
+    const alive = () => nav === navSeq;   // กันข้อมูลหน้าเก่ามาทับหน้าใหม่ เมื่อกดเมนูเร็ว ๆ
+    el.classList.remove('no-anim');
     el.innerHTML = '';
     window.scrollTo(0, 0);
-    Promise.resolve(PAGES[key].render(el)).catch((e) => {
-      if (e.code === 401) return;
+    Promise.resolve(PAGES[key].render(el, alive)).catch((e) => {
+      if (e.code === 401 || !alive()) return;
       el.innerHTML = `<div class="glass card up"><div class="err" style="margin:0">${esc(e.message)}</div><button class="btn" style="margin-top:14px" onclick="location.reload()">ลองใหม่</button></div>`;
     });
   }
 
+  let navSeq = 0;
   function startApp() {
     $('#login').hidden = true; $('#app').hidden = false;
     applyHospital();
     route();
+    // โหลดข้อมูลหน้าอื่นเตรียมไว้ล่วงหน้า กดเมนูแล้วขึ้นทันที
+    setTimeout(async () => {
+      if (!state.token) return;
+      const y = new Date().getFullYear();
+      if (!cacheGet('lab:' + y)) await prefetch('lab:' + y, 'labList', { year: y });
+      if (!cacheGet(histKey(state.hist, 1))) await prefetch(histKey(state.hist, 1), 'history', { from: state.hist.from, to: state.hist.to, q: state.hist.q, page: 1, pageSize: 20 });
+      if (!cacheGet('dash')) await prefetch('dash', 'dashboard', {});
+    }, 1500);
   }
+
+  /* ---------------- โหมดเอฟเฟค ---------------- */
+  const FX_KEY = 'wwtp_fx';
+  const lowEnd = () => (navigator.deviceMemory && navigator.deviceMemory <= 3) || (navigator.hardwareConcurrency && navigator.hardwareConcurrency <= 4);
+  function applyFx() {
+    const m = localStorage.getItem(FX_KEY) || 'auto';
+    document.body.classList.toggle('lite', m === 'lite' || (m === 'auto' && lowEnd()));
+  }
+  applyFx();
   window.addEventListener('hashchange', route);
   ['#meAvatar', '#mAvatar'].forEach((s) => $(s).addEventListener('click', accountModal));
 
@@ -287,12 +412,15 @@
   const skel = (h, n = 1) => Array.from({ length: n }, () => `<div class="skel" style="height:${h}px"></div>`).join('');
 
   /* ================= หน้า: ภาพรวม ================= */
-  async function pageDashboard(el) {
+  async function pageDashboard(el, alive) {
     const name = (state.user && state.user.displayName) || '';
-    el.innerHTML = pageHead(new Date().toLocaleDateString('th-TH', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }), 'สวัสดี คุณ' + esc(name),
-      `<a class="btn" href="#/history">${ic('clock', 16)}ประวัติ / ส่งออก</a><a class="btn btn-primary" href="#/check">${ic('plus', 16, 'currentColor', 2.4)}บันทึกการตรวจวันนี้</a>`) +
-      `<div class="row">${skel(190)}</div><div class="kpis">${skel(100, 5)}</div>${skel(300)}`;
-    const d = await api('dashboard');
+    const head = pageHead(new Date().toLocaleDateString('th-TH', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }), 'สวัสดี คุณ' + esc(name),
+      `<a class="btn" href="#/history">${ic('clock', 16)}ประวัติ / ส่งออก</a><a class="btn btn-primary" href="#/check">${ic('plus', 16, 'currentColor', 2.4)}บันทึกการตรวจวันนี้</a>`);
+    if (!cacheGet('dash')) el.innerHTML = head + `<div class="row">${skel(190)}</div><div class="kpis">${skel(100, 5)}</div>${skel(300)}`;
+    await swr('dash', 'dashboard', {}, (d, refresh) => drawDashboard(el, head, d, refresh), alive);
+  }
+
+  function drawDashboard(el, head, d, refresh) {
     state.settings = d.settings; localStorage.setItem('wwtp_settings', JSON.stringify(d.settings)); applyHospital();
     const latest = d.latest;
     const alerts = recordAlerts(latest);
@@ -340,7 +468,8 @@
         <span class="pill ${bad ? 'pill-bad' : st ? 'pill-ok' : 'pill-none'}" style="font-size:13px;padding:4px 12px">${esc(st || 'ไม่มีข้อมูล')}</span></div>`;
     }).join('');
 
-    el.innerHTML = el.firstElementChild.outerHTML + `
+    el.classList.toggle('no-anim', !!refresh);
+    el.innerHTML = head + `
       <div class="row">${hero}${labCard}</div>
       <div class="small muted" style="margin-bottom:-8px">${latest ? 'ค่าตรวจวัดล่าสุด · ' + thDate(latest.date, true) : ''}</div>
       <section class="kpis">${kpis}</section>
@@ -536,22 +665,23 @@
       const missing = METRICS.filter((m) => !(f.skip && (m.k === 'do' || m.k === 'sv30')) && numOrNull(f[m.k]) === null);
       if (missing.length && !(await confirmBox('ยังกรอกค่าไม่ครบ', 'ยังไม่ได้กรอก: <b>' + missing.map((m) => esc(m.name)).join(', ') + '</b><br>ระบบจะบันทึกเป็น “-” ต้องการบันทึกต่อหรือไม่?', 'บันทึกต่อ'))) return;
       if (f._alerts.length && !(await confirmBox('พบค่าผิดปกติ ' + f._alerts.length + ' รายการ', f._alerts.map(esc).join('<br>') + '<br><br>ตรวจสอบตัวเลขอีกครั้ง หากถูกต้องแล้วกดยืนยัน', 'ยืนยันบันทึก'))) return;
-      loading(true);
+      const sbtn = $('#fSubmit', el); btnBusy(sbtn, true);
       try {
         const p = { date: f.date, air: f.air, ozone: f.ozone, chlorine: f.chlorine, color: f.color, odor: f.odor, note: f.note };
         METRICS.forEach((m) => { p[m.k] = f.skip && (m.k === 'do' || m.k === 'sv30') ? '' : f[m.k]; });
         if (f.photo) p.photo = { data: f.photo.data, mime: f.photo.mime };
         await api('saveCheck', p);
         state.form = null;
-        toast('บันทึกผลการตรวจเรียบร้อย');
+        cacheDrop('dash', 'hist');
+        await successPop('บันทึกผลการตรวจเรียบร้อย', thDate(f.date, true) + ' · บันทึกลง Google Sheets แล้ว');
         location.hash = '#/dashboard';
-      } catch (ex) { toast(ex.message, true); } finally { loading(false); }
+      } catch (ex) { btnBusy(sbtn, false); toast(ex.message, true); }
     });
     renderPhoto(); refresh();
   }
 
   /* ================= หน้า: ผลตรวจจากศูนย์ ================= */
-  async function pageLab(el) {
+  async function pageLab(el, alive) {
     const now = new Date(); const cy = now.getFullYear();
     const years = [cy, cy - 1, cy - 2, cy - 3];
     el.innerHTML = pageHead('เอกสารผลตรวจรายเดือน · เก็บใน Google Drive', 'ผลตรวจจากศูนย์ตรวจคุณภาพน้ำ',
@@ -559,26 +689,25 @@
        <button class="btn btn-primary" data-upload>${ic('upload', 18, 'currentColor', 2.2)}อัปโหลดผลตรวจ</button>`) +
       `<div class="only-mobile" style="display:flex;gap:10px"><label class="btn" style="flex:1">ปี <select id="labYearM" style="border:0;outline:0;background:transparent;font-weight:600">${years.map((y) => `<option value="${y}" ${y === state.labYear ? 'selected' : ''}>${y + 543}</option>`).join('')}</select></label>
        <button class="btn btn-primary" style="flex:2" data-upload>${ic('upload', 18, 'currentColor', 2.2)}อัปโหลดผลตรวจ</button></div>
-       <div id="labBody"><div class="stats">${skel(84, 4)}</div><div style="margin-top:20px">${skel(320)}</div></div>`;
+       <div id="labBody"></div>`;
     ['#labYear', '#labYearM'].forEach((s) => $(s, el).addEventListener('change', (e) => {
       state.labYear = Number(e.target.value); state.labSel = state.labYear === cy ? now.getMonth() : 0; loadLab();
     }));
     $$('[data-upload]', el).forEach((b) => b.addEventListener('click', () => uploadModal()));
 
-    async function loadLab() {
-      state.lab = await api('labList', { year: state.labYear });
-      renderLab();
+    const lkey = () => 'lab:' + state.labYear;
+    async function loadLab(force) {
+      if (force) cacheDrop(lkey());
+      const box = $('#labBody', el);
+      if (!cacheGet(lkey()) && box) box.innerHTML = `<div class="stats">${skel(84, 4)}</div><div style="margin-top:20px">${skel(320)}</div>`;
+      const year = state.labYear;
+      await swr(lkey(), 'labList', { year }, (d, refresh) => {
+        if (year !== state.labYear || !alive()) return;
+        state.lab = d; renderLab(refresh);
+      }, alive);
     }
-    function renderLab() {
-      const L = state.lab; const s = L.summary;
-      const isCur = L.year === cy;
-      const tiles = L.months.map((m, i) => {
-        const future = isCur && i > now.getMonth() && m.status === 'missing';
-        const sub = future ? 'ยังไม่ถึง' : LAB_TXT[m.status] + (m.files.length > 1 ? ` · ${m.files.length} ไฟล์` : '');
-        return `<button type="button" class="mo ${m.status} ${future ? 'future' : ''} ${i === state.labSel ? 'sel' : ''}" data-i="${i}">
-          <span class="top"><b>${TH_M[i]}</b><span class="d"></span></span><span class="s">${sub}</span></button>`;
-      }).join('');
-      const m = L.months[state.labSel];
+    function detailHtml() {
+      const L = state.lab; const m = L.months[state.labSel];
       const files = m.files.map((f) => `<div style="display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:18px;background:rgba(255,255,255,.7)">
           <div class="file"><div class="ft"><b>${f.mimeType === 'application/pdf' ? 'PDF' : 'IMG'}</b></div>
             <div style="flex:1;min-width:0"><div class="fn">${esc(f.fileName)}</div><div class="xs muted">${f.receivedDate ? 'รับผล ' + thDate(f.receivedDate) + ' · ' : ''}${esc(f.uploadedBy)} · ${fmtSize(f.size)}</div></div>
@@ -587,7 +716,36 @@
           <div class="file-actions"><button class="btn btn-primary" data-view="${esc(f.id)}" style="height:44px">${ic('eye')}เปิดดู</button><button class="btn" data-dl="${esc(f.id)}" style="height:44px">${ic('download')}ดาวน์โหลด</button></div>
           ${isAdmin() ? `<button class="small" data-del="${esc(f.id)}" style="align-self:flex-end;border:0;background:transparent;color:var(--bad-fg);cursor:pointer;padding:6px">${ic('trash', 14)} ลบไฟล์</button>` : ''}
         </div>`).join('');
-      $('#labBody', el).innerHTML = `
+      return `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
+              <div><div class="small muted">เดือนที่เลือก</div><div style="font-family:var(--head);font-size:22px;font-weight:600">${thMonth(m.month, true)}</div></div>
+              <span class="pill ${LAB_PILL[m.status]}" style="font-size:13px;padding:6px 14px">${LAB_TXT[m.status]}</span></div>
+            ${m.files.length ? files : `<div style="padding:28px 20px;border-radius:16px;border:2px dashed var(--ind-line);background:rgba(79,91,213,.05);text-align:center">
+              ${ic('file', 40, '#4F5BD5', 1.6)}<div style="font-weight:500;margin-top:8px">ยังไม่มีผลตรวจของเดือนนี้</div><div class="small muted">อัปโหลดไฟล์ PDF หรือรูปถ่ายเอกสาร</div></div>`}
+            <button class="btn ${m.files.length ? '' : 'btn-ind'}" data-upload-month="${m.month}">${ic('upload')}${m.files.length ? 'อัปโหลดไฟล์เพิ่ม / แทนผลเดิม' : 'อัปโหลดผลตรวจเดือนนี้'}</button>`;
+    }
+    function bindDetail() {
+      const box = $('#labDetail', el);
+      $$('[data-view]', box).forEach((b) => b.addEventListener('click', () => openRemoteFile('labFile', b.dataset.view, false)));
+      $$('[data-dl]', box).forEach((b) => b.addEventListener('click', () => openRemoteFile('labFile', b.dataset.dl, true)));
+      $$('[data-del]', box).forEach((b) => b.addEventListener('click', async () => {
+        if (!(await confirmBox('ลบไฟล์ผลตรวจ', 'ไฟล์จะถูกย้ายไปถังขยะของ Google Drive และลบรายการออกจากระบบ', 'ลบไฟล์', true))) return;
+        loading(true);
+        try { await api('labDelete', { id: b.dataset.del }); cacheDrop('dash'); toast('ลบไฟล์แล้ว'); await loadLab(true); } catch (e) { toast(e.message, true); } finally { loading(false); }
+      }));
+      $$('[data-upload-month]', box).forEach((b) => b.addEventListener('click', () => uploadModal(b.dataset.uploadMonth)));
+    }
+    function renderLab(refresh) {
+      const L = state.lab; const s = L.summary;
+      const isCur = L.year === cy;
+      const tiles = L.months.map((m, i) => {
+        const future = isCur && i > now.getMonth() && m.status === 'missing';
+        const sub = future ? 'ยังไม่ถึง' : LAB_TXT[m.status] + (m.files.length > 1 ? ` · ${m.files.length} ไฟล์` : '');
+        return `<button type="button" class="mo ${m.status} ${future ? 'future' : ''} ${i === state.labSel ? 'sel' : ''}" data-i="${i}">
+          <span class="top"><b>${TH_M[i]}</b><span class="d"></span></span><span class="s">${sub}</span></button>`;
+      }).join('');
+      const body = $('#labBody', el);
+      body.classList.toggle('no-anim', !!refresh);
+      body.innerHTML = `
         <section class="stats" aria-label="สรุปปี">
           <div class="glass stat up"><span class="small muted">อัปโหลดแล้ว</span><b>${s.uploaded}<span class="small muted" style="font-weight:400"> / 12 เดือน</span></b></div>
           <div class="glass stat up"><span class="small muted">ผ่านเกณฑ์</span><b style="color:var(--ok-fg)">${s.pass}</b></div>
@@ -595,32 +753,23 @@
           <div class="glass stat up"><span class="small muted">ยังไม่มีไฟล์</span><b style="color:var(--ind)">${s.missing}</b></div>
         </section>
         <div class="row" style="margin-top:20px;align-items:flex-start">
-          <section class="glass card grow2" style="flex:3 1 420px">
+          <section class="glass card grow2 up" style="flex:3 1 420px">
             <div class="sec-title"><h2>ปฏิทินผลตรวจ ปี ${L.year + 543}</h2>
               <div class="legend"><span><i style="background:var(--teal)"></i>ผ่าน</span><span><i style="background:var(--bad)"></i>ไม่ผ่าน</span><span><i style="border:1.5px dashed var(--ind)"></i>ยังไม่มีไฟล์</span></div></div>
             <div class="months">${tiles}</div>
           </section>
-          <aside class="glass card pop grow1" style="flex:2 1 300px;display:flex;flex-direction:column;gap:12px" id="labDetail">
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
-              <div><div class="small muted">เดือนที่เลือก</div><div style="font-family:var(--head);font-size:22px;font-weight:600">${thMonth(m.month, true)}</div></div>
-              <span class="pill ${LAB_PILL[m.status]}" style="font-size:13px;padding:6px 14px">${LAB_TXT[m.status]}</span></div>
-            ${m.files.length ? files : `<div style="padding:28px 20px;border-radius:16px;border:2px dashed var(--ind-line);background:rgba(79,91,213,.05);text-align:center">
-              ${ic('file', 40, '#4F5BD5', 1.6)}<div style="font-weight:500;margin-top:8px">ยังไม่มีผลตรวจของเดือนนี้</div><div class="small muted">อัปโหลดไฟล์ PDF หรือรูปถ่ายเอกสาร</div></div>`}
-            <button class="btn ${m.files.length ? '' : 'btn-ind'}" data-upload-month="${m.month}">${ic('upload')}${m.files.length ? 'อัปโหลดไฟล์เพิ่ม / แทนผลเดิม' : 'อัปโหลดผลตรวจเดือนนี้'}</button>
-          </aside>
+          <aside class="glass card pop grow1" style="flex:2 1 300px;display:flex;flex-direction:column;gap:12px" id="labDetail">${detailHtml()}</aside>
         </div>`;
       $$('[data-i]', el).forEach((b) => b.addEventListener('click', () => {
-        state.labSel = Number(b.dataset.i); renderLab();
-        if (window.innerWidth <= 900) $('#labDetail', el).scrollIntoView({ behavior: 'smooth', block: 'start' });
+        // เปลี่ยนเดือน: อัปเดตเฉพาะส่วนรายละเอียด ไม่วาดใหม่ทั้งหน้า
+        state.labSel = Number(b.dataset.i);
+        $$('[data-i]', el).forEach((x) => x.classList.toggle('sel', x === b));
+        const box = $('#labDetail', el);
+        box.innerHTML = detailHtml(); bindDetail();
+        body.classList.remove('no-anim'); box.classList.remove('pop'); void box.offsetWidth; box.classList.add('pop');
+        if (isMobile()) box.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }));
-      $$('[data-view]', el).forEach((b) => b.addEventListener('click', () => openRemoteFile('labFile', b.dataset.view, false)));
-      $$('[data-dl]', el).forEach((b) => b.addEventListener('click', () => openRemoteFile('labFile', b.dataset.dl, true)));
-      $$('[data-del]', el).forEach((b) => b.addEventListener('click', async () => {
-        if (!(await confirmBox('ลบไฟล์ผลตรวจ', 'ไฟล์จะถูกย้ายไปถังขยะของ Google Drive และลบรายการออกจากระบบ', 'ลบไฟล์', true))) return;
-        loading(true);
-        try { await api('labDelete', { id: b.dataset.del }); toast('ลบไฟล์แล้ว'); await loadLab(); } catch (e) { toast(e.message, true); } finally { loading(false); }
-      }));
-      $$('[data-upload-month]', el).forEach((b) => b.addEventListener('click', () => uploadModal(b.dataset.uploadMonth)));
+      bindDetail();
     }
 
     function uploadModal(month) {
@@ -677,7 +826,7 @@
         $('#uSave', mEl).addEventListener('click', async () => {
           const todo = up.files.filter((x) => x.st !== 'done');
           if (!todo.length) return toast('กรุณาเลือกไฟล์อย่างน้อย 1 ไฟล์', true);
-          const btn = $('#uSave', mEl); btn.disabled = true;
+          const btn = $('#uSave', mEl); btnBusy(btn, true, 'กำลังอัปโหลด…');
           const month = $('#uMonth', mEl).value;
           let ok = 0;
           for (const x of todo) {
@@ -692,14 +841,15 @@
             } catch (e) { x.st = 'err'; toast(x.file.name + ': ' + e.message, true); }
             drawList();
           }
-          btn.disabled = false;
+          btnBusy(btn, false);
           if (ok) {
-            toast(`อัปโหลดสำเร็จ ${ok} ไฟล์`);
             const [yy, mm] = month.split('-').map(Number);
             state.labYear = yy; state.labSel = mm - 1;
-            if (up.files.every((x) => x.st === 'done')) close();
+            cacheDrop('dash');
             $$('select', el).forEach((s) => { if (s.id.indexOf('labYear') === 0) s.value = String(yy); });
-            loadLab();
+            loadLab(true);
+            if (up.files.every((x) => x.st === 'done')) { close(); successPop('อัปโหลดสำเร็จ', `${ok} ไฟล์ · ${thMonth(month, true)}`); }
+            else toast(`อัปโหลดสำเร็จ ${ok} ไฟล์`);
           }
         });
       });
@@ -709,7 +859,7 @@
   }
 
   /* ================= หน้า: ประวัติ ================= */
-  async function pageHistory(el) {
+  async function pageHistory(el, alive) {
     const h = state.hist;
     el.innerHTML = pageHead('ค้นหา ดูย้อนหลัง และส่งออกเป็นไฟล์ Excel (CSV)', 'ประวัติการตรวจ',
       `<button class="btn btn-primary" id="hExport">${ic('download', 16)}ส่งออก Excel (CSV)</button>`) + `
@@ -722,17 +872,24 @@
         </div>
         <button class="btn btn-block only-mobile" id="hExportM" style="margin-top:12px">${ic('download', 16)}ส่งออก Excel (CSV)</button>
       </section>
-      <section class="glass card up" id="hBody">${skel(56, 5)}</section>`;
+      <section class="glass card up" id="hBody"></section>`;
     const read = () => { h.from = $('#hFrom', el).value; h.to = $('#hTo', el).value; h.q = $('#hQ', el).value.trim(); };
     const load = async () => {
-      const box = $('#hBody', el); box.innerHTML = skel(56, 5);
-      const d = await api('history', { from: h.from, to: h.to, q: h.q, page: h.page, pageSize: 20 });
+      const box = $('#hBody', el);
+      const key = histKey(h, h.page);
+      if (!cacheGet(key)) box.innerHTML = skel(56, 5);
+      await swr(key, 'history', { from: h.from, to: h.to, q: h.q, page: h.page, pageSize: 20 }, (d) => { if (key === histKey(h, h.page)) drawHist(box, d); }, alive);
+      // เตรียมหน้าถัดไปไว้ล่วงหน้า
+      const nk = histKey(h, h.page + 1); const cur = cacheGet(key);
+      if (cur && cur.total > h.page * 20 && !cacheGet(nk)) prefetch(nk, 'history', { from: h.from, to: h.to, q: h.q, page: h.page + 1, pageSize: 20 });
+    };
+    const drawHist = (box, d) => {
       const pages = Math.max(1, Math.ceil(d.total / 20));
       box.innerHTML = `<div class="sec-title"><h2>พบ ${d.total} รายการ</h2><span class="small muted">หน้า ${h.page} / ${pages}</span></div>${recordsView(d.items)}
         <div class="pager"><button class="btn" id="hPrev" ${h.page <= 1 ? 'disabled' : ''}>${ic('left')}ก่อนหน้า</button><button class="btn" id="hNext" ${h.page >= pages ? 'disabled' : ''}>ถัดไป${ic('right')}</button></div>`;
       bindRecordButtons(box);
-      $('#hPrev', box).addEventListener('click', () => { h.page--; load(); });
-      $('#hNext', box).addEventListener('click', () => { h.page++; load(); });
+      $('#hPrev', box).addEventListener('click', () => { h.page--; load(); box.scrollIntoView({ behavior: 'smooth' }); });
+      $('#hNext', box).addEventListener('click', () => { h.page++; load(); box.scrollIntoView({ behavior: 'smooth' }); });
     };
     $('#hGo', el).addEventListener('click', () => { read(); h.page = 1; load().catch((e) => toast(e.message, true)); });
     $('#hQ', el).addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#hGo', el).click(); });
@@ -755,11 +912,11 @@
   }
 
   /* ================= หน้า: ผู้ใช้ (admin) ================= */
-  async function pageUsers(el) {
+  async function pageUsers(el, alive) {
     el.innerHTML = pageHead('เพิ่มเจ้าหน้าที่ กำหนดสิทธิ์ และรีเซ็ตรหัสผ่าน', 'ผู้ใช้ & สิทธิ์', `<button class="btn btn-primary" data-add>${ic('plus', 16, 'currentColor', 2.4)}เพิ่มผู้ใช้</button>`) +
-      `<button class="btn btn-primary btn-block only-mobile" data-add>${ic('plus', 16, 'currentColor', 2.4)}เพิ่มผู้ใช้</button><section class="glass card up" id="uBody">${skel(60, 3)}</section>`;
-    const load = async () => {
-      const users = await api('usersList');
+      `<button class="btn btn-primary btn-block only-mobile" data-add>${ic('plus', 16, 'currentColor', 2.4)}เพิ่มผู้ใช้</button><section class="glass card up" id="uBody">${cacheGet('users') ? '' : skel(60, 3)}</section>`;
+    const load = () => swr('users', 'usersList', {}, drawUsers, alive);
+    const drawUsers = (users) => {
       $('#uBody', el).innerHTML = `<div style="display:flex;flex-direction:column;gap:10px">${users.map((u) => `
         <div class="rec" style="align-items:center"><div class="avatar" style="cursor:default">${esc(u.displayName.charAt(0))}</div>
           <div style="flex:1;min-width:0"><div style="font-weight:500">${esc(u.displayName)} <span class="xs muted">@${esc(u.username)}</span></div>
@@ -783,11 +940,11 @@
         const draw = () => $$('[data-role]', m).forEach((b) => b.classList.toggle('on', b.dataset.role === role.v));
         $$('[data-role]', m).forEach((b) => b.addEventListener('click', () => { role.v = b.dataset.role; draw(); })); draw();
         $('#mSave', m).addEventListener('click', async () => {
-          loading(true);
+          const b = $('#mSave', m); btnBusy(b, true);
           try {
             await api('userSave', { username: $('#mU', m).value, displayName: $('#mN', m).value, role: role.v, active: $('#mA', m).checked, password: $('#mP', m).value });
-            toast('บันทึกผู้ใช้แล้ว'); close(); load();
-          } catch (e) { toast(e.message, true); } finally { loading(false); }
+            cacheDrop('users'); close(); toast('บันทึกผู้ใช้แล้ว'); load();
+          } catch (e) { btnBusy(b, false); toast(e.message, true); }
         });
       });
     };
@@ -796,12 +953,16 @@
   }
 
   /* ================= หน้า: ตั้งค่า (admin) ================= */
-  async function pageSettings(el) {
-    el.innerHTML = pageHead('ระบบใช้ค่าเหล่านี้เตือนเมื่อค่าตรวจวัดอยู่นอกเกณฑ์', 'ตั้งค่ามาตรฐาน') + `<section class="glass card up">${skel(300)}</section>`;
-    const s = await api('settingsGet'); state.settings = s;
+  async function pageSettings(el, alive) {
+    const head = pageHead('ระบบใช้ค่าเหล่านี้เตือนเมื่อค่าตรวจวัดอยู่นอกเกณฑ์', 'ตั้งค่ามาตรฐาน');
+    if (!cacheGet('settings')) el.innerHTML = head + `<section class="glass card up">${skel(300)}</section>`;
+    await swr('settings', 'settingsGet', {}, (s, refresh) => { if (!refresh || !el.querySelector('input:focus')) drawSettings(s, refresh); }, alive);
+    function drawSettings(s, refresh) {
+    state.settings = s;
+    el.classList.toggle('no-anim', !!refresh);
     const rows = [['ph', 'pH', ''], ['fcl', 'คลอรีนอิสระ', 'mg/L'], ['do', 'ออกซิเจนในน้ำ (DO)', 'mg/L'], ['sv30', 'ค่า SV30', 'mL/L'], ['temp', 'อุณหภูมิ (ใช้กันกรอกผิด)', '°C']];
     const inp = (k) => `<span class="input"><input type="number" step="0.01" data-s="${k}" value="${esc(s[k] === null || s[k] === undefined ? '' : s[k])}" placeholder="ไม่จำกัด"></span>`;
-    el.innerHTML = el.firstElementChild.outerHTML + `
+    el.innerHTML = head + `
       <section class="glass card up">
         <div class="step"><span>1</span><h2>ข้อมูลหน่วยงาน</h2></div>
         <div class="grid2"><label class="field">ชื่อหน่วยงาน<span class="input"><input data-s="hospital" value="${esc(s.hospital)}"></span></label>
@@ -817,10 +978,11 @@
       </section>`;
     $('#sSave', el).addEventListener('click', async () => {
       const p = {}; $$('[data-s]', el).forEach((i) => { p[i.dataset.s] = i.value; });
-      loading(true);
-      try { state.settings = await api('settingsSave', p); localStorage.setItem('wwtp_settings', JSON.stringify(state.settings)); applyHospital(); toast('บันทึกการตั้งค่าแล้ว'); }
-      catch (e) { toast(e.message, true); } finally { loading(false); }
+      const b = $('#sSave', el); btnBusy(b, true);
+      try { state.settings = await api('settingsSave', p); cacheSet('settings', state.settings); cacheDrop('dash'); localStorage.setItem('wwtp_settings', JSON.stringify(state.settings)); applyHospital(); toast('บันทึกการตั้งค่าแล้ว'); }
+      catch (e) { toast(e.message, true); } finally { btnBusy(b, false); }
     });
+    }
   }
 
   /* ================= บัญชีของฉัน ================= */
@@ -832,12 +994,19 @@
         <div><div style="font-weight:600;font-size:17px">${esc(u.displayName)}</div><div class="small muted">@${esc(u.username)} · ${u.role === 'admin' ? 'ผู้ดูแลระบบ' : 'ผู้ตรวจ'}</div></div></div>
       ${isAdmin() ? `<div class="only-mobile" style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:14px">
         <a class="btn" href="#/users" data-close>${ic('users')}ผู้ใช้ & สิทธิ์</a><a class="btn" href="#/settings" data-close>${ic('gear')}ตั้งค่ามาตรฐาน</a></div>` : ''}
+      <h3 style="font-size:16px;margin:20px 0 8px">${ic('zap', 16)} เอฟเฟคและความลื่น</h3>
+      <div class="seg" id="fxSeg" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+        <button type="button" data-fx="auto">อัตโนมัติ</button><button type="button" data-fx="full">เต็มที่</button><button type="button" data-fx="lite">ลื่นสุด</button></div>
+      <p class="xs muted" style="margin:6px 2px 0">“ลื่นสุด” ปิดแสงและคลื่นที่ขยับตลอดเวลา เหมาะกับมือถือรุ่นเก่า · “อัตโนมัติ” เลือกให้ตามสเปกเครื่อง</p>
       <h3 style="font-size:16px;margin:20px 0 4px">${ic('key', 16)} เปลี่ยนรหัสผ่าน</h3>
       <label class="field" style="margin-top:8px">รหัสผ่านเดิม<span class="input"><input type="password" id="pOld" autocomplete="current-password"></span></label>
       <label class="field" style="margin-top:10px">รหัสผ่านใหม่ (อย่างน้อย 6 ตัว)<span class="input"><input type="password" id="pNew" autocomplete="new-password"></span></label>
       <div class="modal-foot" style="justify-content:space-between"><button class="btn" data-logout style="color:var(--bad-fg)">${ic('logout')}ออกจากระบบ</button>
         <button class="btn btn-primary" id="pSave">เปลี่ยนรหัสผ่าน</button></div>`,
     (m, close) => {
+      const drawFx = () => { const cur = localStorage.getItem(FX_KEY) || 'auto'; $$('[data-fx]', m).forEach((b) => b.classList.toggle('on', b.dataset.fx === cur)); };
+      $$('[data-fx]', m).forEach((b) => b.addEventListener('click', () => { localStorage.setItem(FX_KEY, b.dataset.fx); applyFx(); drawFx(); }));
+      drawFx();
       $('#pSave', m).addEventListener('click', async () => {
         loading(true);
         try { await api('changePassword', { oldPassword: $('#pOld', m).value, newPassword: $('#pNew', m).value }); toast('เปลี่ยนรหัสผ่านแล้ว'); close(); }
