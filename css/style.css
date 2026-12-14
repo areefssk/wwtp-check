@@ -390,3 +390,41 @@ a,button,.chip,.mo,label,select{touch-action:manipulation}
 body.lite .blob,body.lite .wv,body.lite .wv2,body.lite .btn-primary::after,body.lite .machine.bad .mi::after{animation:none!important}
 body.lite .login-hero .rip{display:none}
 body.lite .up{animation-duration:.22s;animation-delay:0s!important}
+
+/* =====================================================================
+   v1.2 – วิดเจ็ตหน้าภาพรวม + โหมดแก้ไข
+   ===================================================================== */
+.todo{display:flex;align-items:center;gap:12px;padding:12px 14px;border-radius:16px;text-decoration:none;color:var(--ink);background:rgba(14,124,134,.06);transition:transform .2s cubic-bezier(.3,.7,.4,1)}
+.todo b{display:block;font-size:14px;font-weight:600}
+.todo .xs{display:block;color:var(--muted)}
+.todo > .ico:first-child{color:var(--teal)}
+.todo > .ico:last-child{color:var(--soft)}
+.todo.warn{background:var(--bad-soft);border:1.5px solid var(--bad-line)}
+.todo.warn > .ico:first-child{color:var(--bad)}.todo.warn .xs{color:var(--bad-fg)}
+.todo.lab{background:#F0F2FD;border:1.5px solid #D5DAF8}
+.todo.lab > .ico:first-child{color:var(--ind)}.todo.lab .xs{color:var(--ind-fg)}
+.todo.ok{background:var(--ok-bg)}.todo.ok .xs{color:var(--ok-fg)}
+a.todo:hover{color:var(--ink)}
+a.todo:active{transform:scale(.97)}
+@media (hover:hover) and (pointer:fine){a.todo:hover{transform:translateX(3px)}}
+
+.cal{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+.cal-h{text-align:center;font-size:11px;color:var(--muted);padding-bottom:2px}
+.cal-d{aspect-ratio:1;border-radius:9px;border:0;font:inherit;font-size:12px;font-weight:500;display:flex;align-items:center;justify-content:center;cursor:pointer;transition:transform .15s}
+.cal-d.ok{background:var(--teal);color:#fff}
+.cal-d.bad{background:#F08A4B;color:#fff}
+.cal-d.miss{background:transparent;border:1.5px dashed #8F99E8;color:var(--ind-fg)}
+.cal-d.future{background:#EEF3F5;color:#A3B5BC;cursor:default}
+.cal-d.today{outline:2.5px solid var(--navy);outline-offset:2px}
+.cal-d:not(.future):active{transform:scale(.9)}
+@media (hover:hover) and (pointer:fine){.cal-d:not(.future):hover{transform:scale(1.08)}}
+
+.rate{height:10px;border-radius:10px;background:#EAF1F3;overflow:hidden}
+.rate i{display:block;height:100%;border-radius:10px;transform-origin:left;animation:grow 1s cubic-bezier(.2,.8,.2,1) both}
+@keyframes grow{from{transform:scaleX(0)}}
+.needle{transform-box:view-box;transform-origin:110px 105px;animation:swing 1.2s cubic-bezier(.3,1.35,.5,1) both}
+@keyframes swing{from{transform:rotate(-90deg)}}
+.no-anim .rate i,.no-anim .needle{animation:none!important}
+
+.edit-bar{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:14px 18px;border-radius:18px;background:#F0F2FD;border:1.5px solid #D5DAF8;color:var(--ind-fg)}
+.edit-bar b{color:var(--ink)}
