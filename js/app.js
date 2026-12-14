@@ -74,7 +74,7 @@
     token: store.getItem('wwtp_token') || '',
     user: JSON.parse(store.getItem('wwtp_user') || 'null'),
     settings: JSON.parse(localStorage.getItem('wwtp_settings') || 'null'),
-    trendMetric: 'ph', labYear: new Date().getFullYear(), labSel: new Date().getMonth(), lab: null,
+    trendMetric: 'ph', trendRange: 30, editRec: null, editFrom: '', labYear: new Date().getFullYear(), labSel: new Date().getMonth(), lab: null,
     hist: { from: '', to: '', q: '', page: 1 }, form: null,
   };
 
@@ -445,11 +445,24 @@
       <div class="wave-box" style="height:60px" aria-hidden="true"><svg class="wv" height="60" viewBox="0 0 2400 60" preserveAspectRatio="none"><path d="M0 30 Q150 0 300 30 T600 30 T900 30 T1200 30 T1500 30 T1800 30 T2100 30 T2400 30 V60 H0Z" fill="rgba(92,200,208,.3)"/></svg></div>
     </section>`;
 
-    const labCard = `<a href="#/lab" class="glass card tile up grow1" style="display:flex;flex-direction:column;gap:12px">
-      <div style="display:flex;justify-content:space-between;align-items:center"><span style="font-family:var(--head);font-weight:600;font-size:17px">ผลตรวจจากศูนย์</span>
-      <span style="width:36px;height:36px;border-radius:12px;background:var(--ind);display:flex;align-items:center;justify-content:center;box-shadow:0 6px 14px rgba(79,91,213,.35)">${ic('flask', 18, '#fff')}</span></div>
-      ${(d.labRecent || []).map((m) => `<div class="lab-mini ${m.status === 'missing' ? 'missing' : ''}"><span style="flex:1;font-size:14px">${thMonth(m.month, true)}</span><span class="pill ${LAB_PILL[m.status]}">${m.status === 'missing' ? 'รอผล / ยังไม่อัปโหลด' : LAB_TXT[m.status]}</span></div>`).join('')}
-      <span style="margin-top:auto;font-size:14px;color:var(--teal);font-weight:500">ดูผลตรวจทั้งปี →</span></a>`;
+    /* ---- ไอเดีย 3: กล่องสิ่งที่ต้องติดตาม ---- */
+    const todoInfo = (t) => {
+      switch (t.kind) {
+        case 'nocheck': return { c: 'info', i: 'clock', t: 'ยังไม่ได้บันทึกการตรวจวันนี้', s: 'แตะเพื่อบันทึกเลย', h: '#/check' };
+        case 'machine': return { c: 'warn', i: 'warn', t: t.name + 'ชำรุด' + (t.days > 1 ? ` ต่อเนื่อง ${t.days} วันที่ตรวจ` : ''), s: 'พบตั้งแต่ ' + thDate(t.since, true) + ' · ควรติดตามการซ่อม', h: '#/history' };
+        case 'metric': return { c: 'warn', i: 'warn', t: `${t.name} ${fmtNum(t.value)} อยู่นอกเกณฑ์`, s: 'ผลตรวจวันที่ ' + thDate(t.date, true), h: '#/history' };
+        case 'odor': return { c: 'warn', i: 'warn', t: 'น้ำมีกลิ่นเหม็น', s: 'ผลตรวจวันที่ ' + thDate(t.date, true), h: '#/history' };
+        case 'labMissing': return { c: 'lab', i: 'file', t: 'ยังไม่ได้อัปโหลดผลแล็บเดือน ' + thMonth(t.month, true), s: 'แตะเพื่ออัปโหลด', h: '#/lab', m: t.month };
+        case 'labFail': return { c: 'warn', i: 'flask', t: 'ผลแล็บเดือน ' + thMonth(t.month, true) + ' ไม่ผ่านเกณฑ์', s: 'ดูรายละเอียดในหน้าผลตรวจ', h: '#/lab', m: t.month };
+        default: return null;
+      }
+    };
+    const todos = (d.todo || []).map(todoInfo).filter(Boolean);
+    const todoCard = `<section class="glass card up grow1" style="display:flex;flex-direction:column;gap:10px">
+      <div style="display:flex;justify-content:space-between;align-items:center"><h2 style="font-size:18px">สิ่งที่ต้องติดตาม</h2>${todos.length ? `<span class="pill pill-warn">${todos.length} รายการ</span>` : ''}</div>
+      ${todos.length ? todos.map((x) => `<a class="todo ${x.c}" href="${x.h}" ${x.m ? `data-lab-month="${x.m}"` : ''}>${ic(x.i, 20)}<span style="flex:1;min-width:0"><b>${esc(x.t)}</b><span class="xs">${esc(x.s)}</span></span>${ic('right', 16)}</a>`).join('')
+        : `<div class="todo ok">${ic('check', 20)}<span style="flex:1"><b>ทุกอย่างเรียบร้อย</b><span class="xs">ไม่มีรายการค้าง</span></span></div>`}
+    </section>`;
 
     const kpis = METRICS.map((m) => {
       const v = latest ? latest[m.k] : null; const e = evalMetric(m.k, v);
@@ -461,6 +474,54 @@
         <div style="min-width:0"><div class="small muted">${m.short}</div><div><span class="val">${fmtNum(v)}</span> <span class="xs muted">${m.unit}</span></div>${pill}</div></div>`;
     }).join('');
 
+    /* ---- ไอเดีย 5: หน้าปัด pH ---- */
+    const ph = latest ? latest.ph : null;
+    const rp = rule('ph');
+    const z1 = rp.min !== null ? Math.max(0, Math.min(100, rp.min / 14 * 100)) : 0;
+    const z2 = rp.max !== null ? Math.max(z1, Math.min(100, rp.max / 14 * 100)) : 100;
+    const phPct = ph === null ? 0 : Math.max(0, Math.min(100, ph / 14 * 100));
+    const phSt = evalMetric('ph', ph).st;
+    const arc = 'M30 105 A80 80 0 0 1 190 105';
+    const gauge = `<section class="glass card up" style="display:flex;flex-direction:column;align-items:center;gap:4px">
+      <div style="align-self:stretch;display:flex;justify-content:space-between;align-items:center"><h2 style="font-size:18px">หน้าปัด pH</h2><span class="xs muted">${esc(rp.txt)}</span></div>
+      <svg role="img" aria-label="หน้าปัด pH ${ph === null ? 'ไม่มีข้อมูล' : fmtNum(ph)}" width="220" height="128" viewBox="0 0 220 128">
+        <path d="${arc}" pathLength="100" fill="none" stroke="#F6C9AE" stroke-width="16" stroke-dasharray="${z1.toFixed(2)} 200"/>
+        <path d="${arc}" pathLength="100" fill="none" stroke="#7FD4C5" stroke-width="16" stroke-dasharray="0 ${z1.toFixed(2)} ${(z2 - z1).toFixed(2)} 200"/>
+        <path d="${arc}" pathLength="100" fill="none" stroke="#F6C9AE" stroke-width="16" stroke-dasharray="0 ${z2.toFixed(2)} ${(100 - z2).toFixed(2)} 200"/>
+        ${ph === null ? '' : `<g class="needle" style="transform:rotate(${(-90 + phPct * 1.8).toFixed(1)}deg)"><line x1="110" y1="105" x2="110" y2="36" stroke="#0B3D4F" stroke-width="4" stroke-linecap="round"/></g>`}
+        <circle cx="110" cy="105" r="8" fill="#0B3D4F"/>
+        <g font-size="10" fill="#4E6B77" font-family="IBM Plex Sans Thai"><text x="30" y="124" text-anchor="middle">0</text><text x="110" y="16" text-anchor="middle">7</text><text x="190" y="124" text-anchor="middle">14</text></g>
+      </svg>
+      <div><span style="font-family:var(--head);font-size:28px;font-weight:600">${fmtNum(ph)}</span> ${ph === null ? '<span class="pill pill-none">ไม่มีข้อมูล</span>' : phSt === 'out' ? '<span class="pill pill-warn">นอกเกณฑ์</span>' : '<span class="pill pill-ok">อยู่ในเกณฑ์</span>'}</div>
+    </section>`;
+
+    const labCard = `<a href="#/lab" class="glass card tile up" style="display:flex;flex-direction:column;gap:10px">
+      <div style="display:flex;justify-content:space-between;align-items:center"><span style="font-family:var(--head);font-weight:600;font-size:17px">ผลตรวจจากศูนย์</span>
+      <span style="width:34px;height:34px;border-radius:11px;background:var(--ind);display:flex;align-items:center;justify-content:center;box-shadow:0 6px 14px rgba(79,91,213,.35)">${ic('flask', 17, '#fff')}</span></div>
+      ${(d.labRecent || []).map((m) => `<div class="lab-mini ${m.status === 'missing' ? 'missing' : ''}"><span style="flex:1;font-size:14px">${thMonth(m.month, true)}</span><span class="pill ${LAB_PILL[m.status]}">${m.status === 'missing' ? 'รอผล / ยังไม่อัปโหลด' : LAB_TXT[m.status]}</span></div>`).join('')}</a>`;
+
+    /* ---- ไอเดีย 1: ปฏิทินการตรวจ ---- */
+    const cal = d.calendar || [];
+    const today = d.today || todayIso();
+    const calTip = { ok: 'ตรวจแล้ว ปกติ', bad: 'พบค่าผิดปกติ', miss: 'ไม่ได้ตรวจ', future: 'ยังไม่ถึง' };
+    const calendar = `<section class="glass card up grow1" style="min-width:290px">
+      <div class="sec-title" style="margin-bottom:10px"><h2>ปฏิทินการตรวจ</h2><span class="xs muted">5 สัปดาห์ล่าสุด</span></div>
+      <div class="cal">${['จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส', 'อา'].map((w) => `<span class="cal-h">${w}</span>`).join('')}
+        ${cal.map((c) => `<button type="button" class="cal-d ${c.status} ${c.date === today ? 'today' : ''}" data-cal="${c.date}" title="${thDate(c.date, true)} · ${calTip[c.status]}${c.n > 1 ? ' (' + c.n + ' รอบ)' : ''}" ${c.status === 'future' ? 'disabled' : ''}>${Number(c.date.slice(8))}</button>`).join('')}</div>
+      <div class="legend" style="margin-top:12px"><span><i style="background:var(--teal)"></i>ปกติ</span><span><i style="background:#F08A4B"></i>พบค่าผิดปกติ</span><span><i style="border:1.5px dashed #8F99E8"></i>ไม่ได้ตรวจ</span></div>
+    </section>`;
+
+    /* ---- ไอเดีย 4: อัตราผ่านเกณฑ์เดือนนี้ ---- */
+    const rates = (d.monthRates || []).filter((r) => r.n > 0);
+    const rateCard = `<section class="glass card up grow1" style="min-width:290px">
+      <div class="sec-title" style="margin-bottom:12px"><h2>อัตราผ่านเกณฑ์เดือนนี้</h2><span class="xs muted">ตรวจแล้ว ${d.monthDays} วัน</span></div>
+      ${rates.length ? `<div style="display:flex;flex-direction:column;gap:14px">${rates.map((r) => {
+        const m = METRICS.find((x) => x.k === r.k); const good = r.pct >= 90;
+        return `<div><div style="display:flex;justify-content:space-between;align-items:baseline;font-size:14px;margin-bottom:6px"><span>${m ? m.name : r.k} <span class="xs muted">· ผ่าน ${r.ok}/${r.n} ครั้ง</span></span><b style="color:${good ? 'var(--ok-fg)' : 'var(--bad-fg)'}">${r.pct}%</b></div>
+          <div class="rate"><i style="width:${r.pct}%;background:${good ? 'var(--teal)' : '#F08A4B'}"></i></div></div>`;
+      }).join('')}</div>` : '<div class="empty">ยังไม่มีข้อมูลการตรวจในเดือนนี้</div>'}
+    </section>`;
+
     const machines = MACHINES.map((m) => {
       const st = latest ? latest[m.k] : '';
       const bad = st === 'ชำรุด';
@@ -470,62 +531,91 @@
 
     el.classList.toggle('no-anim', !!refresh);
     el.innerHTML = head + `
-      <div class="row">${hero}${labCard}</div>
+      <div class="row">${hero}${todoCard}</div>
       <div class="small muted" style="margin-bottom:-8px">${latest ? 'ค่าตรวจวัดล่าสุด · ' + thDate(latest.date, true) : ''}</div>
       <section class="kpis">${kpis}</section>
       <div class="row">
-        <section class="glass card grow2">
-          <div class="sec-title"><div><h2>แนวโน้ม ${d.trend.length} ครั้งล่าสุด</h2><div class="small muted" id="trendRule"></div></div>
-            <div class="tabs" role="group" aria-label="เลือกค่าที่แสดง">${METRICS.map((m) => `<button type="button" data-m="${m.k}" class="${m.k === state.trendMetric ? 'on' : ''}">${m.short}</button>`).join('')}</div></div>
+        <section class="glass card grow2 up">
+          <div class="sec-title"><div><h2>กราฟแนวโน้ม</h2><div class="small muted" id="trendRule"></div></div>
+            <div style="display:flex;flex-wrap:wrap;gap:8px">
+              <div class="tabs" role="group" aria-label="ช่วงเวลา">${[7, 30, 90].map((r) => `<button type="button" data-r="${r}" class="${r === state.trendRange ? 'on' : ''}">${r} วัน</button>`).join('')}</div>
+              <div class="tabs" role="group" aria-label="เลือกค่าที่แสดง">${METRICS.map((m) => `<button type="button" data-m="${m.k}" class="${m.k === state.trendMetric ? 'on' : ''}">${m.short}</button>`).join('')}</div>
+            </div></div>
           <div id="chart"></div>
+          <div class="legend" style="margin-top:6px"><span><i style="background:var(--teal);height:3px"></i>ค่ารายวัน</span><span><i style="border-top:2px dashed #0B3D4F;height:0;border-radius:0"></i>ค่าเฉลี่ย 7 วัน</span><span><i style="background:#C2410C;border-radius:50%"></i>นอกเกณฑ์</span><span><i style="background:#DDF3EC"></i>ช่วงเกณฑ์</span></div>
         </section>
-        <section class="glass card grow1" style="display:flex;flex-direction:column;gap:12px"><h2 style="font-size:18px">สถานะเครื่องจักร</h2>${machines}
+        <div class="grow1" style="display:flex;flex-direction:column;gap:20px">${gauge}${labCard}</div>
+      </div>
+      <div class="row">${calendar}${rateCard}
+        <section class="glass card grow1 up" style="display:flex;flex-direction:column;gap:12px;min-width:290px"><h2 style="font-size:18px">สถานะเครื่องจักร</h2>${machines}
           ${latest && latest.note ? `<div class="small" style="padding:10px 12px;border-radius:12px;background:rgba(14,124,134,.06)"><b>หมายเหตุล่าสุด:</b> ${esc(latest.note)}</div>` : ''}</section>
       </div>
-      <section class="glass card"><div class="sec-title"><h2>บันทึกล่าสุด</h2><a href="#/history" class="small" style="text-decoration:none;font-weight:500">ดูทั้งหมด →</a></div>${recordsView(d.recent)}</section>`;
+      <section class="glass card up"><div class="sec-title"><h2>บันทึกล่าสุด</h2><a href="#/history" class="small" style="text-decoration:none;font-weight:500">ดูทั้งหมด →</a></div>${recordsView(d.recent)}</section>`;
 
+    const series = d.series || [];
     const drawChart = () => {
       const m = METRICS.find((x) => x.k === state.trendMetric);
-      $('#trendRule').textContent = m.name + ' · แถบสีอ่อน = ' + rule(m.k).txt;
-      $('#chart').innerHTML = chartSvg(d.trend, m);
+      $('#trendRule', el).textContent = m.name + ' · ' + state.trendRange + ' วันล่าสุด · ' + rule(m.k).txt;
+      $('#chart', el).innerHTML = chartSvg(series, m, state.trendRange, today);
     };
     $$('[data-m]', el).forEach((b) => b.addEventListener('click', () => {
       state.trendMetric = b.dataset.m; $$('[data-m]', el).forEach((x) => x.classList.toggle('on', x === b)); drawChart();
     }));
+    $$('[data-r]', el).forEach((b) => b.addEventListener('click', () => {
+      state.trendRange = Number(b.dataset.r); $$('[data-r]', el).forEach((x) => x.classList.toggle('on', x === b)); drawChart();
+    }));
+    $$('[data-cal]', el).forEach((b) => b.addEventListener('click', () => {
+      if (b.classList.contains('miss')) { if (b.dataset.cal === today) location.hash = '#/check'; else toast('วันที่ ' + thDate(b.dataset.cal, true) + ' ไม่มีบันทึกการตรวจ'); return; }
+      Object.assign(state.hist, { from: b.dataset.cal, to: b.dataset.cal, q: '', page: 1 });
+      location.hash = '#/history';
+    }));
+    $$('[data-lab-month]', el).forEach((a) => a.addEventListener('click', () => {
+      const [y, mo] = a.dataset.labMonth.split('-').map(Number); state.labYear = y; state.labSel = mo - 1;
+    }));
     drawChart();
-    bindRecordButtons(el);
+    bindRecordButtons(el, d.recent);
   }
 
-  function chartSvg(rows, m) {
-    const pts = rows.map((r, i) => ({ i, v: r[m.k], d: r.date })).filter((p) => p.v !== null && p.v !== undefined);
-    if (pts.length < 2) return '<div class="empty">ข้อมูลยังไม่พอสำหรับวาดกราฟ (ต้องมีอย่างน้อย 2 ครั้ง)</div>';
+  const dayDiff = (a, b) => Math.round((Date.parse(a) - Date.parse(b)) / 864e5);
+
+  /* ---- ไอเดีย 2: กราฟแนวโน้มตามช่วงเวลา + ค่าเฉลี่ย 7 วัน ---- */
+  function chartSvg(series, m, range, today) {
+    const start = isoOf(new Date(Date.parse(today) - (range - 1) * 864e5 + new Date().getTimezoneOffset() * 6e4));
+    const pts = series.filter((r) => r.date >= start && r.date <= today && r[m.k] !== null && r[m.k] !== undefined)
+      .map((r) => ({ x: dayDiff(r.date, start), v: Number(r[m.k]), d: r.date }));
+    if (pts.length < 2) return `<div class="empty">ช่วง ${range} วันนี้มีข้อมูล ${m.name} ไม่พอวาดกราฟ (ต้องมีอย่างน้อย 2 ครั้ง)</div>`;
     const r = rule(m.k);
-    const W = 640, H = 230, L = 44, R = 12, T = 18, B = 184;
+    const W = isMobile() ? 360 : 640, H = 230, L = isMobile() ? 34 : 44, R = 14, T = 18, B = 184;
     const vals = pts.map((p) => p.v);
     let lo = Math.min(...vals, r.min !== null ? r.min : Infinity), hi = Math.max(...vals, r.max !== null ? r.max : -Infinity);
     if (lo === hi) { lo -= 1; hi += 1; }
     const padv = (hi - lo) * 0.12; lo -= padv; hi += padv;
-    const n = Math.max(rows.length - 1, 1);
-    const X = (i) => L + (i / n) * (W - L - R);
+    const span = Math.max(range - 1, 1);
+    const X = (x) => L + (x / span) * (W - L - R);
     const Y = (v) => B - ((v - lo) / (hi - lo)) * (B - T);
-    const line = pts.map((p, k) => (k ? 'L' : 'M') + X(p.i).toFixed(1) + ' ' + Y(p.v).toFixed(1)).join(' ');
-    const area = line + ` L${X(pts[pts.length - 1].i).toFixed(1)} ${B} L${X(pts[0].i).toFixed(1)} ${B} Z`;
+    const pathOf = (arr) => arr.map((p, k) => (k ? 'L' : 'M') + X(p.x).toFixed(1) + ' ' + Y(p.v).toFixed(1)).join(' ');
+    const line = pathOf(pts);
+    const area = line + ` L${X(pts[pts.length - 1].x).toFixed(1)} ${B} L${X(pts[0].x).toFixed(1)} ${B} Z`;
+    const avg = pts.map((p) => { const w = pts.filter((q) => q.x <= p.x && q.x > p.x - 7); return { x: p.x, v: w.reduce((a, q) => a + q.v, 0) / w.length }; });
     let band = '';
     if (r.min !== null || r.max !== null) {
       const y1 = Y(r.max !== null ? Math.min(r.max, hi) : hi), y2 = Y(r.min !== null ? Math.max(r.min, lo) : lo);
       band = `<rect x="${L}" y="${y1.toFixed(1)}" width="${W - L - R}" height="${Math.max(0, y2 - y1).toFixed(1)}" rx="6" fill="#DDF3EC" opacity=".8"/>`;
     }
     const ticks = [hi - padv, (hi + lo) / 2, lo + padv].map((v) => `<text x="${L - 8}" y="${(Y(v) + 4).toFixed(1)}" text-anchor="end">${+v.toFixed(2)}</text><line x1="${L}" x2="${W - R}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" stroke="#DCE6E9" stroke-dasharray="4 6"/>`).join('');
-    const xl = [0, Math.floor(rows.length / 2), rows.length - 1].filter((v, i, a) => a.indexOf(v) === i)
-      .map((i, k, a) => `<text x="${X(i).toFixed(1)}" y="${B + 24}" text-anchor="${k === 0 ? 'start' : k === a.length - 1 ? 'end' : 'middle'}">${thDate(rows[i].date)}</text>`).join('');
+    const mid = isoOf(new Date(Date.parse(start) + Math.floor(span / 2) * 864e5 + new Date().getTimezoneOffset() * 6e4));
+    const xl = [[0, start, 'start'], [Math.floor(span / 2), mid, 'middle'], [span, today, 'end']]
+      .map(([x, dt, a]) => `<text x="${X(x).toFixed(1)}" y="${B + 24}" text-anchor="${a}">${thDate(dt)}</text>`).join('');
     const dots = pts.map((p) => {
       const out = evalMetric(m.k, p.v).st === 'out';
-      return `<circle cx="${X(p.i).toFixed(1)}" cy="${Y(p.v).toFixed(1)}" r="${out ? 5.5 : 3.5}" fill="${out ? '#C2410C' : '#fff'}" stroke="${out ? '#fff' : '#0E7C86'}" stroke-width="2"><title>${thDate(p.d)}: ${fmtNum(p.v)} ${m.unit}</title></circle>`;
+      if (!out && range > 30) return '';
+      return `<circle cx="${X(p.x).toFixed(1)}" cy="${Y(p.v).toFixed(1)}" r="${out ? 5.5 : 3.5}" fill="${out ? '#C2410C' : '#fff'}" stroke="${out ? '#fff' : '#0E7C86'}" stroke-width="2"><title>${thDate(p.d)}: ${fmtNum(p.v)} ${m.unit}</title></circle>`;
     }).join('');
-    return `<svg role="img" aria-label="กราฟแนวโน้ม ${esc(m.name)}" width="100%" height="230" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="display:block">
+    return `<svg role="img" aria-label="กราฟแนวโน้ม ${esc(m.name)} ${range} วัน" width="100%" height="230" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="display:block">
       <defs><linearGradient id="gfill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0E7C86" stop-opacity=".28"/><stop offset="1" stop-color="#0E7C86" stop-opacity="0"/></linearGradient></defs>
       ${band}<g font-size="11" fill="#4E6B77" font-family="IBM Plex Sans Thai">${ticks}${xl}</g>
-      <path d="${area}" fill="url(#gfill)"/><path class="chart-line" pathLength="1" d="${line}" fill="none" stroke="#0E7C86" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>${dots}</svg>`;
+      <path d="${area}" fill="url(#gfill)"/><path class="chart-line" pathLength="1" d="${line}" fill="none" stroke="#0E7C86" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="${pathOf(avg)}" fill="none" stroke="#0B3D4F" stroke-width="2" stroke-dasharray="6 5" opacity=".55"/>${dots}</svg>`;
   }
 
   /* ---------- ตาราง/การ์ด บันทึกการตรวจ (ใช้ร่วมกัน) ---------- */
@@ -534,42 +624,72 @@
     return `<td class="${st === 'out' ? 'warn' : ''}">${fmtNum(rec[k])}</td>`;
   }
   const mPill = (v) => `<span class="pill ${v === 'ชำรุด' ? 'pill-bad' : v ? 'pill-ok' : 'pill-none'}">${esc(v || '–')}</span>`;
+  const editedTag = (r) => (r.edited ? `<span class="pill pill-ind" title="${esc(r.edited)}" style="margin-left:6px">แก้ไขแล้ว</span>` : '');
+  const recBtns = (r, i) => `${r.photo ? `<button class="btn btn-icon" data-photo="${esc(r.photo)}" aria-label="ดูรูปถ่าย">${ic('camera')}</button>` : ''}${r.canEdit ? `<button class="btn btn-icon" data-edit-i="${i}" aria-label="แก้ไขบันทึก ${thDate(r.date)}">${ic('edit')}</button>` : ''}`;
   function recordsView(items) {
     if (!items || !items.length) return '<div class="empty">ยังไม่มีบันทึกการตรวจ</div>';
     const table = `<div class="table-wrap"><table class="tbl"><thead><tr><th>วันที่ตรวจ</th><th>เติมอากาศ</th><th>โอโซน</th><th>คลอรีน</th><th>สี / กลิ่น</th><th>pH</th><th>อุณหภูมิ</th><th>คลอรีนอิสระ</th><th>DO</th><th>SV30</th><th>ผู้รายงาน</th><th></th></tr></thead><tbody>
-      ${items.map((r) => `<tr><td>${thDate(r.date)}<div class="xs muted">${esc((r.ts || '').slice(11, 16))}</div></td><td>${mPill(r.air)}</td><td>${mPill(r.ozone)}</td><td>${mPill(r.chlorine)}</td>
+      ${items.map((r, i) => `<tr><td style="white-space:nowrap">${thDate(r.date)}<div class="xs muted">${esc((r.ts || '').slice(11, 16))}</div></td><td>${mPill(r.air)}</td><td>${mPill(r.ozone)}</td><td>${mPill(r.chlorine)}</td>
         <td>${esc(r.color)} · ${esc(r.odor)}</td>${cellVal(r, 'ph')}${cellVal(r, 'temp')}${cellVal(r, 'fcl')}${cellVal(r, 'do')}${cellVal(r, 'sv30')}
-        <td>${esc(r.reporter)}${r.note ? `<div class="xs muted" style="max-width:220px">${esc(r.note)}</div>` : ''}</td>
-        <td>${r.photo ? `<button class="btn btn-icon" data-photo="${esc(r.photo)}" aria-label="ดูรูปถ่าย">${ic('camera')}</button>` : ''}</td></tr>`).join('')}
+        <td>${esc(r.reporter)}${editedTag(r)}${r.note ? `<div class="xs muted" style="max-width:220px">${esc(r.note)}</div>` : ''}</td>
+        <td><div style="display:flex;gap:6px;justify-content:flex-end">${recBtns(r, i)}</div></td></tr>`).join('')}
       </tbody></table></div>`;
-    const cards = `<div class="cards">${items.map((r) => {
+    const cards = `<div class="cards">${items.map((r, i) => {
       const [y, m, d] = r.date.split('-').map(Number); const al = recordAlerts(r);
-      return `<div class="rec"><div class="day"><b>${d}</b><span class="xs muted">${TH_M[m - 1]} ${String(y + 543).slice(-2)}</span></div>
+      return `<div class="rec"><div class="day"><b>${d}</b><span class="xs muted">${TH_M[m - 1]} ${String(y + 543).slice(-2)}</span><span style="display:block;width:8px;height:8px;border-radius:50%;margin:6px auto 0;background:${al.length ? '#C2410C' : '#0E7C86'}"></span></div>
         <div style="flex:1;min-width:0;font-size:13px;line-height:1.6"><div>pH ${fmtNum(r.ph)} · คลอรีน ${fmtNum(r.fcl)} · DO ${fmtNum(r.do)} · ${fmtNum(r.temp)}°C</div>
-        <div class="muted">${esc(r.color)} · ${esc(r.odor)} · ${esc(r.reporter)}</div>
+        <div class="muted">${esc(r.color)} · ${esc(r.odor)} · ${esc(r.reporter)}${editedTag(r)}</div>
         ${al.length ? `<div style="color:var(--bad-fg);font-weight:500">${al.map(esc).join(' · ')}</div>` : ''}
         ${r.note ? `<div class="muted">หมายเหตุ: ${esc(r.note)}</div>` : ''}</div>
-        ${r.photo ? `<button class="btn btn-icon" data-photo="${esc(r.photo)}" aria-label="ดูรูปถ่าย">${ic('camera')}</button>` : `<span style="width:10px;height:10px;border-radius:50%;margin-top:6px;background:${al.length ? '#C2410C' : '#0E7C86'}"></span>`}</div>`;
+        <div style="display:flex;flex-direction:column;gap:6px">${recBtns(r, i)}</div></div>`;
     }).join('')}</div>`;
     return table + cards;
   }
-  const bindRecordButtons = (el) => $$('[data-photo]', el).forEach((b) => b.addEventListener('click', () => openRemoteFile('photoFile', b.dataset.photo, false)));
+  const bindRecordButtons = (el, items) => {
+    $$('[data-photo]', el).forEach((b) => b.addEventListener('click', () => openRemoteFile('photoFile', b.dataset.photo, false)));
+    $$('[data-edit-i]', el).forEach((b) => b.addEventListener('click', () => {
+      const rec = items && items[Number(b.dataset.editI)];
+      if (!rec) return;
+      state.editRec = rec; state.editFrom = location.hash || '#/dashboard';
+      location.hash = '#/check?edit=' + rec.row;
+    }));
+  };
 
   /* ================= หน้า: บันทึกการตรวจ ================= */
   const newForm = () => ({ date: todayIso(), air: '', ozone: '', chlorine: '', color: '', odor: '', ph: '', temp: '', fcl: '', do: '', sv30: '', note: '', photo: null, skip: false });
 
+  const formFromRec = (r) => {
+    const str = (v) => (v === null || v === undefined ? '' : String(v));
+    return { date: r.date, air: r.air, ozone: r.ozone, chlorine: r.chlorine, color: r.color, odor: r.odor,
+      ph: str(r.ph), temp: str(r.temp), fcl: str(r.fcl), do: str(r.do), sv30: str(r.sv30), note: r.note || '',
+      photo: null, keepPhoto: r.photo || '', removePhoto: false, skip: r.do === null && r.sv30 === null };
+  };
+
   async function pageCheck(el) {
     if (!state.settings) { state.settings = await api('settingsGet'); }
-    const f = state.form || (state.form = newForm());
+    const wantEdit = /[?&]edit=/.test(location.hash);
+    const rec = wantEdit ? state.editRec : null;
+    if (wantEdit && !rec) { location.replace('#/history'); return; }
+    if (!wantEdit) state.editRec = null;
+    if (rec) $('#mTitle').textContent = 'แก้ไขบันทึกการตรวจ';
+    const f = rec ? formFromRec(rec) : (state.form || (state.form = newForm()));
     const u = state.user || {};
-    el.innerHTML = pageHead('กรอกให้ครบทุกหัวข้อ ระบบจะเตือนทันทีเมื่อค่าอยู่นอกเกณฑ์', 'บันทึกการตรวจระบบบำบัดน้ำเสีย') + `
+    const colors = COLORS.slice();
+    if (f.color && !colors.some((c) => c[0] === f.color)) colors.push([f.color, '#D5DDD8']);
+    const odors = ODORS.slice();
+    if (f.odor && odors.indexOf(f.odor) < 0) odors.push(f.odor);
+    const back = state.editFrom || '#/history';
+    el.innerHTML = (rec
+      ? pageHead('แก้ไขข้อมูลแล้วกดบันทึกการแก้ไข ระบบจะเก็บประวัติการแก้ไขไว้', 'แก้ไขบันทึกการตรวจ') +
+        `<div class="edit-bar up">${ic('edit', 20)}<div style="flex:1;min-width:200px">กำลังแก้ไขบันทึกวันที่ <b>${thDate(rec.date, true)}</b> · บันทึกโดย <b>${esc(rec.reporter)}</b>${rec.edited ? `<div class="xs">${esc(rec.edited)}</div>` : ''}</div><a class="btn" href="${esc(back)}" id="fCancel">ยกเลิก</a></div>`
+      : pageHead('กรอกให้ครบทุกหัวข้อ ระบบจะเตือนทันทีเมื่อค่าอยู่นอกเกณฑ์', 'บันทึกการตรวจระบบบำบัดน้ำเสีย')) + `
     <div class="row" style="align-items:flex-start">
       <div style="flex:999 1 560px;min-width:0;display:flex;flex-direction:column;gap:18px">
         <section class="glass card up">
           <div class="step"><span>1</span><h2>ข้อมูลการตรวจ</h2></div>
           <div class="grid2">
             <label class="field">วันที่ตรวจ<span class="input"><input type="date" id="fDate" value="${esc(f.date)}" max="${todayIso()}"></span></label>
-            <label class="field">ผู้รายงาน<span class="input" style="background:rgba(246,249,250,.9)"><input value="${esc(u.displayName)}" readonly><span class="xs muted">จากบัญชีที่ล็อกอิน</span></span></label>
+            <label class="field">ผู้รายงาน<span class="input" style="background:rgba(246,249,250,.9)"><input value="${esc(rec ? rec.reporter : u.displayName)}" readonly><span class="xs muted">${rec ? 'ผู้บันทึกเดิม' : 'จากบัญชีที่ล็อกอิน'}</span></span></label>
           </div>
         </section>
         <section class="glass card up">
@@ -583,16 +703,16 @@
         <section class="glass card up">
           <div class="step"><span>3</span><h2>ลักษณะน้ำ</h2></div>
           <div class="field" style="margin-bottom:8px">สีของน้ำ</div>
-          <div class="chips col2" role="group" aria-label="สีของน้ำ" style="margin-bottom:18px">${COLORS.map(([c, col]) => `<button type="button" class="chip" data-g="color" data-v="${c}"><span class="dot" style="background:${col}"></span>${c}</button>`).join('')}</div>
+          <div class="chips col2" role="group" aria-label="สีของน้ำ" style="margin-bottom:18px">${colors.map(([c, col]) => `<button type="button" class="chip" data-g="color" data-v="${c}"><span class="dot" style="background:${col}"></span>${c}</button>`).join('')}</div>
           <div class="field" style="margin-bottom:8px">กลิ่นของน้ำ</div>
-          <div class="chips" role="group" aria-label="กลิ่นของน้ำ">${ODORS.map((o) => `<button type="button" class="chip" data-g="odor" data-v="${o}">${o}</button>`).join('')}</div>
+          <div class="chips" role="group" aria-label="กลิ่นของน้ำ">${odors.map((o) => `<button type="button" class="chip" data-g="odor" data-v="${o}">${o}</button>`).join('')}</div>
         </section>
         <section class="glass card up">
           <div class="step"><span>4</span><h2>ค่าตรวจวัดคุณภาพน้ำ</h2></div>
           <div class="nums">${METRICS.map((m) => `<label class="num field" data-num="${m.k}">${m.name}
             <span class="input"><input type="number" step="0.01" inputmode="decimal" data-k="${m.k}" value="${esc(f[m.k])}" placeholder="–"><span class="small muted">${m.unit}</span></span>
             <div class="hint"></div></label>`).join('')}</div>
-          <label style="display:flex;align-items:center;gap:10px;margin-top:16px;font-size:14px;color:var(--muted)"><input type="checkbox" id="fSkip" ${f.skip ? 'checked' : ''} style="width:18px;height:18px;accent-color:#0E7C86">วันนี้ไม่ได้วัด DO / SV30 (บันทึกเป็น “-”)</label>
+          <label style="display:flex;align-items:center;gap:10px;margin-top:16px;font-size:14px;color:var(--muted)"><input type="checkbox" id="fSkip" ${f.skip ? 'checked' : ''} style="width:18px;height:18px;accent-color:#0E7C86">${rec ? 'ไม่ได้วัด DO / SV30' : 'วันนี้ไม่ได้วัด DO / SV30'} (บันทึกเป็น “-”)</label>
         </section>
         <section class="glass card up">
           <div class="step"><span>5</span><h2>หมายเหตุ &amp; รูปถ่าย <span class="small muted" style="font-weight:400">(ไม่บังคับ)</span></h2></div>
@@ -606,7 +726,8 @@
         <div style="display:flex;align-items:baseline;gap:6px;margin:6px 0 14px"><span style="font-family:var(--head);font-size:40px;font-weight:600" id="sPct">0</span><span style="color:#A9D9DD" id="sTxt"></span></div>
         <div class="progress"><i id="sBar" style="width:0"></i></div>
         <div id="sAlerts" style="display:flex;flex-direction:column;gap:10px;margin-top:20px"></div>
-        <button class="btn btn-lg btn-block" id="fSubmit" style="margin-top:22px;border:0;background:#5CC8D0;color:#0B3D4F;font-weight:600">${ic('check', 18, 'currentColor', 2.4)}บันทึกผลการตรวจ</button>
+        <button class="btn btn-lg btn-block" id="fSubmit" style="margin-top:22px;border:0;background:#5CC8D0;color:#0B3D4F;font-weight:600">${ic('check', 18, 'currentColor', 2.4)}${rec ? 'บันทึกการแก้ไข' : 'บันทึกผลการตรวจ'}</button>
+        ${rec && isAdmin() ? `<button class="btn btn-block" id="fDelete" style="margin-top:10px;background:transparent;border:1.5px solid rgba(253,186,140,.5);color:#FDD5B5">${ic('trash', 16)}ลบบันทึกนี้</button>` : ''}
         <div class="xs" style="margin-top:10px;color:#8CC4C9;text-align:center">ข้อมูลจะถูกเขียนลง Google Sheets พร้อมประทับเวลา</div>
       </aside>
     </div>`;
@@ -641,6 +762,15 @@
       f._alerts = alerts; f._done = done === total;
     };
     const renderPhoto = () => {
+      if (!f.photo && f.keepPhoto && !f.removePhoto) {
+        $('#photoBox', el).innerHTML = `<div class="photo-prev"><div style="width:88px;height:88px;border-radius:14px;background:var(--ok-bg);display:flex;align-items:center;justify-content:center;color:var(--teal)">${ic('camera', 30)}</div>
+          <div style="flex:1;display:flex;flex-wrap:wrap;gap:8px"><span class="small muted" style="flex:1 1 100%">มีรูปถ่ายเดิมแนบอยู่</span>
+          <button type="button" class="btn" id="photoView">${ic('eye', 16)}ดูรูป</button><button type="button" class="btn" id="photoAdd">${ic('camera', 16)}เปลี่ยนรูป</button><button type="button" class="btn" id="photoDel">${ic('trash', 16)}ลบรูป</button></div></div>`;
+        $('#photoView', el).addEventListener('click', () => openRemoteFile('photoFile', f.keepPhoto, false));
+        $('#photoAdd', el).addEventListener('click', () => $('#fPhoto', el).click());
+        $('#photoDel', el).addEventListener('click', () => { f.removePhoto = true; renderPhoto(); });
+        return;
+      }
       $('#photoBox', el).innerHTML = f.photo
         ? `<div class="photo-prev"><img src="${f.photo.preview}" alt="รูปที่แนบ"><div style="flex:1" class="small muted">แนบรูปแล้ว (${fmtSize(f.photo.data.length * 0.75)})</div><button type="button" class="btn" id="photoDel">${ic('trash', 16)}ลบรูป</button></div>`
         : `<button type="button" class="photo-btn" id="photoAdd">${ic('camera', 22)}ถ่ายรูป / แนบรูปบ่อบำบัด (เก็บใน Google Drive)</button>`;
@@ -670,12 +800,31 @@
         const p = { date: f.date, air: f.air, ozone: f.ozone, chlorine: f.chlorine, color: f.color, odor: f.odor, note: f.note };
         METRICS.forEach((m) => { p[m.k] = f.skip && (m.k === 'do' || m.k === 'sv30') ? '' : f[m.k]; });
         if (f.photo) p.photo = { data: f.photo.data, mime: f.photo.mime };
+        if (rec) {
+          Object.assign(p, { row: rec.row, ts: rec.ts, removePhoto: !!f.removePhoto && !f.photo });
+          await api('updateCheck', p);
+          cacheDrop('dash', 'hist');
+          state.editRec = null;
+          await successPop('แก้ไขบันทึกเรียบร้อย', thDate(f.date, true) + ' · เก็บประวัติการแก้ไขแล้ว');
+          location.hash = back;
+          return;
+        }
         await api('saveCheck', p);
         state.form = null;
         cacheDrop('dash', 'hist');
         await successPop('บันทึกผลการตรวจเรียบร้อย', thDate(f.date, true) + ' · บันทึกลง Google Sheets แล้ว');
         location.hash = '#/dashboard';
       } catch (ex) { btnBusy(sbtn, false); toast(ex.message, true); }
+    });
+    const del = $('#fDelete', el);
+    if (del) del.addEventListener('click', async () => {
+      if (!(await confirmBox('ลบบันทึกการตรวจ', `ลบบันทึกวันที่ <b>${thDate(rec.date, true)}</b> ของ ${esc(rec.reporter)}?<br>ระบบจะเก็บสำเนาข้อมูลไว้ในชีต EditLog`, 'ลบบันทึก', true))) return;
+      btnBusy(del, true, 'กำลังลบ…');
+      try {
+        await api('deleteCheck', { row: rec.row, ts: rec.ts });
+        cacheDrop('dash', 'hist'); state.editRec = null;
+        toast('ลบบันทึกแล้ว'); location.hash = back;
+      } catch (e) { btnBusy(del, false); toast(e.message, true); }
     });
     renderPhoto(); refresh();
   }
@@ -887,7 +1036,7 @@
       const pages = Math.max(1, Math.ceil(d.total / 20));
       box.innerHTML = `<div class="sec-title"><h2>พบ ${d.total} รายการ</h2><span class="small muted">หน้า ${h.page} / ${pages}</span></div>${recordsView(d.items)}
         <div class="pager"><button class="btn" id="hPrev" ${h.page <= 1 ? 'disabled' : ''}>${ic('left')}ก่อนหน้า</button><button class="btn" id="hNext" ${h.page >= pages ? 'disabled' : ''}>ถัดไป${ic('right')}</button></div>`;
-      bindRecordButtons(box);
+      bindRecordButtons(box, d.items);
       $('#hPrev', box).addEventListener('click', () => { h.page--; load(); box.scrollIntoView({ behavior: 'smooth' }); });
       $('#hNext', box).addEventListener('click', () => { h.page++; load(); box.scrollIntoView({ behavior: 'smooth' }); });
     };
