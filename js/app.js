@@ -46,17 +46,22 @@
     trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
     left: '<path d="M15 6l-6 6 6 6"/>', right: '<path d="M9 6l6 6-6 6"/>',
     search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>',
+    minus: '<path d="M7 12h10"/>',
+    drop: '<path d="M12 2.5s-6 6.6-6 11a6 6 0 0 0 12 0c0-4.4-6-11-6-11z"/>',
+    thermo: '<path d="M14 14.76V5a2 2 0 0 0-4 0v9.76a4 4 0 1 0 4 0zM12 9v7"/>',
+    bubbles: '<circle cx="8" cy="15" r="3"/><circle cx="16" cy="8" r="4"/><circle cx="17" cy="18" r="2"/>',
+    cyl: '<path d="M8 3h8M9 3v15a3 3 0 0 0 6 0V3M9 9h6M9 14h6"/>',
     key: '<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3"/>',
   };
   const ic = (name, size = 18, color = 'currentColor', sw = 2) =>
     `<svg class="ico" aria-hidden="true" style="width:${size}px;height:${size}px" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round">${P[name] || ''}</svg>`;
 
   const METRICS = [
-    { k: 'ph', name: 'pH', short: 'pH', unit: '', scale: [0, 14] },
-    { k: 'temp', name: 'อุณหภูมิ', short: 'อุณหภูมิ', unit: '°C', scale: [0, 50], plaus: true },
-    { k: 'fcl', name: 'คลอรีนอิสระ', short: 'คลอรีน', unit: 'mg/L', scale: [0, 2] },
-    { k: 'do', name: 'ออกซิเจนในน้ำ (DO)', short: 'DO', unit: 'mg/L', scale: [0, 8] },
-    { k: 'sv30', name: 'ค่า SV30', short: 'SV30', unit: 'mL/L', scale: [0, 1000] },
+    { k: 'ph', name: 'pH', short: 'pH', unit: '', scale: [0, 14], color: '#6C5CE7', soft: '#EEEBFD', icon: 'drop' },
+    { k: 'temp', name: 'อุณหภูมิ', short: 'อุณหภูมิ', unit: '°C', scale: [0, 50], plaus: true, color: '#E07A2F', soft: '#FDEFE3', icon: 'thermo' },
+    { k: 'fcl', name: 'คลอรีนอิสระ', short: 'คลอรีน', unit: 'mg/L', scale: [0, 2], color: '#1E9E6A', soft: '#E3F5EC', icon: 'flask' },
+    { k: 'do', name: 'ออกซิเจน DO', short: 'DO', unit: 'mg/L', scale: [0, 8], color: '#2F80ED', soft: '#E6F0FD', icon: 'bubbles' },
+    { k: 'sv30', name: 'SV30', short: 'SV30', unit: 'mL/L', scale: [0, 1000], color: '#B7791F', soft: '#FBF1DF', icon: 'cyl' },
   ];
   const MACHINES = [
     { k: 'air', name: 'เครื่องเติมอากาศ', icon: 'fan' },
@@ -74,7 +79,7 @@
     token: store.getItem('wwtp_token') || '',
     user: JSON.parse(store.getItem('wwtp_user') || 'null'),
     settings: JSON.parse(localStorage.getItem('wwtp_settings') || 'null'),
-    trendMetric: 'ph', trendRange: 30, editRec: null, editFrom: '', labYear: new Date().getFullYear(), labSel: new Date().getMonth(), lab: null,
+    trendMetric: 'ph', trendRange: 30, editRec: null, editFrom: '', labFy: null, labQ: null, lab: null,
     hist: { from: '', to: '', q: '', page: 1 }, form: null,
   };
 
@@ -332,7 +337,7 @@
     dashboard: { title: 'ภาพรวม', icon: 'grid', render: pageDashboard },
     check: { title: 'บันทึกการตรวจ', icon: 'clip', render: pageCheck },
     lab: { title: 'ผลตรวจจากศูนย์', icon: 'flask', render: pageLab },
-    history: { title: 'ประวัติการตรวจ', icon: 'clock', render: pageHistory },
+    history: { title: 'ประวัติ & สรุป', icon: 'clock', render: pageHistory },
     users: { title: 'ผู้ใช้ & สิทธิ์', icon: 'users', render: pageUsers, admin: true },
     settings: { title: 'ตั้งค่ามาตรฐาน', icon: 'gear', render: pageSettings, admin: true },
   };
@@ -389,8 +394,8 @@
     // โหลดข้อมูลหน้าอื่นเตรียมไว้ล่วงหน้า กดเมนูแล้วขึ้นทันที
     setTimeout(async () => {
       if (!state.token) return;
-      const y = new Date().getFullYear();
-      if (!cacheGet('lab:' + y)) await prefetch('lab:' + y, 'labList', { year: y });
+      const fy = curFy();
+      if (!cacheGet('labq:' + fy)) await prefetch('labq:' + fy, 'labList', { fy });
       if (!cacheGet(histKey(state.hist, 1))) await prefetch(histKey(state.hist, 1), 'history', { from: state.hist.from, to: state.hist.to, q: state.hist.q, page: 1, pageSize: 20 });
       if (!cacheGet('dash')) await prefetch('dash', 'dashboard', {});
     }, 1500);
@@ -415,207 +420,172 @@
   async function pageDashboard(el, alive) {
     const name = (state.user && state.user.displayName) || '';
     const head = pageHead(new Date().toLocaleDateString('th-TH', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }), 'สวัสดี คุณ' + esc(name),
-      `<a class="btn" href="#/history">${ic('clock', 16)}ประวัติ / ส่งออก</a><a class="btn btn-primary" href="#/check">${ic('plus', 16, 'currentColor', 2.4)}บันทึกการตรวจวันนี้</a>`);
-    if (!cacheGet('dash')) el.innerHTML = head + `<div class="row">${skel(190)}</div><div class="kpis">${skel(100, 5)}</div>${skel(300)}`;
+      `<a class="btn btn-primary" href="#/check">${ic('plus', 16, 'currentColor', 2.4)}บันทึกการตรวจวันนี้</a>`);
+    if (!cacheGet('dash')) el.innerHTML = head + `${skel(200)}<div class="mcards">${skel(150, 5)}</div>${skel(320)}`;
     await swr('dash', 'dashboard', {}, (d, refresh) => drawDashboard(el, head, d, refresh), alive);
   }
 
   function drawDashboard(el, head, d, refresh) {
     state.settings = d.settings; localStorage.setItem('wwtp_settings', JSON.stringify(d.settings)); applyHospital();
     const latest = d.latest;
-    const alerts = recordAlerts(latest);
+    const today = d.today || todayIso();
     const okMachines = latest ? MACHINES.filter((m) => latest[m.k] === 'ปกติ').length : 0;
+    const qName = (t) => `ไตรมาส ${t.q}/${t.fy}`;
 
-    const hero = `<section class="hero up grow2">
-      <div class="blob" aria-hidden="true"></div>
-      <div style="position:relative;display:flex;flex-wrap:wrap;gap:22px;align-items:center;justify-content:space-between">
-        <div>
-          ${d.todayChecked
-            ? `<div class="hero-badge"><i></i>ตรวจแล้ววันนี้ · ${esc((d.todayRecord.ts || '').slice(11, 16))} น.</div>`
-            : '<div class="hero-badge warn"><i></i>ยังไม่ได้บันทึกการตรวจวันนี้</div>'}
-          <div style="font-family:var(--head);font-size:26px;font-weight:600;margin-top:12px">${latest ? `เครื่องจักรปกติ ${okMachines} ใน 3 เครื่อง` : 'ยังไม่มีข้อมูลการตรวจ'}</div>
-          <div style="font-size:14px;color:#C6E7EA;margin-top:4px">${latest ? (alerts.length ? `ผลล่าสุด (${thDate(latest.date)}) พบ ${alerts.length} รายการต้องติดตาม` : `ผลล่าสุด (${thDate(latest.date)}) ทุกค่าอยู่ในเกณฑ์`) : 'เริ่มบันทึกการตรวจครั้งแรกได้เลย'}</div>
-          ${d.todayChecked ? '' : `<a class="btn btn-primary" href="#/check" style="margin-top:16px;background:#5CC8D0;color:#0B3D4F">${ic('plus', 16, 'currentColor', 2.4)}บันทึกเลย</a>`}
-        </div>
-        <div style="display:flex;gap:12px">
-          <div class="stat-mini"><span class="xs" style="color:#A9D9DD">ตรวจต่อเนื่อง</span><b>${d.streak} วัน</b></div>
-          <div class="stat-mini"><span class="xs" style="color:#A9D9DD">เดือนนี้ตรวจแล้ว</span><b>${d.monthDays}/${d.daysInMonth}</b></div>
-        </div>
-      </div>
-      <div class="wave-box" style="height:60px" aria-hidden="true"><svg class="wv" height="60" viewBox="0 0 2400 60" preserveAspectRatio="none"><path d="M0 30 Q150 0 300 30 T600 30 T900 30 T1200 30 T1500 30 T1800 30 T2100 30 T2400 30 V60 H0Z" fill="rgba(92,200,208,.3)"/></svg></div>
-    </section>`;
-
-    /* ---- ไอเดีย 3: กล่องสิ่งที่ต้องติดตาม ---- */
+    /* ---- รายการที่ต้องติดตาม (อยู่ในการ์ดสถานะ) ---- */
     const todoInfo = (t) => {
       switch (t.kind) {
-        case 'nocheck': return { c: 'info', i: 'clock', t: 'ยังไม่ได้บันทึกการตรวจวันนี้', s: 'แตะเพื่อบันทึกเลย', h: '#/check' };
-        case 'machine': return { c: 'warn', i: 'warn', t: t.name + 'ชำรุด' + (t.days > 1 ? ` ต่อเนื่อง ${t.days} วันที่ตรวจ` : ''), s: 'พบตั้งแต่ ' + thDate(t.since, true) + ' · ควรติดตามการซ่อม', h: '#/history' };
-        case 'metric': return { c: 'warn', i: 'warn', t: `${t.name} ${fmtNum(t.value)} อยู่นอกเกณฑ์`, s: 'ผลตรวจวันที่ ' + thDate(t.date, true), h: '#/history' };
-        case 'odor': return { c: 'warn', i: 'warn', t: 'น้ำมีกลิ่นเหม็น', s: 'ผลตรวจวันที่ ' + thDate(t.date, true), h: '#/history' };
-        case 'labMissing': return { c: 'lab', i: 'file', t: 'ยังไม่ได้อัปโหลดผลแล็บเดือน ' + thMonth(t.month, true), s: 'แตะเพื่ออัปโหลด', h: '#/lab', m: t.month };
-        case 'labFail': return { c: 'warn', i: 'flask', t: 'ผลแล็บเดือน ' + thMonth(t.month, true) + ' ไม่ผ่านเกณฑ์', s: 'ดูรายละเอียดในหน้าผลตรวจ', h: '#/lab', m: t.month };
+        case 'nocheck': return { i: 'clock', c: '#7FE3E9', t: 'ยังไม่ได้บันทึกการตรวจวันนี้', h: '#/check' };
+        case 'machine': return { i: 'warn', c: '#FDBA8C', t: t.name.replace('เครื่อง', '') + 'ชำรุด' + (t.days > 1 ? ` ต่อเนื่อง ${t.days} วันที่ตรวจ` : ''), h: '#/history' };
+        case 'metric': return { i: 'warn', c: '#FDBA8C', t: `${t.name} ${fmtNum(t.value)} อยู่นอกเกณฑ์`, h: '#/history' };
+        case 'odor': return { i: 'warn', c: '#FDBA8C', t: 'น้ำมีกลิ่นเหม็น', h: '#/history' };
+        case 'labDue': return { i: 'file', c: '#B8C0FF', t: `ผลตรวจน้ำ${qName(t)} ยังไม่ได้อัปโหลด` + (t.daysLeft >= 0 ? ` · เหลือ ${t.daysLeft} วัน` : ''), h: '#/lab', fy: t.fy, q: t.q };
+        case 'labMissing': return { i: 'file', c: '#FDBA8C', t: `ไม่มีผลตรวจน้ำ${qName(t)}`, h: '#/lab', fy: t.fy, q: t.q };
+        case 'labFail': return { i: 'flask', c: '#FDBA8C', t: `ผลตรวจน้ำ${qName(t)} ไม่ผ่านเกณฑ์`, h: '#/lab', fy: t.fy, q: t.q };
         default: return null;
       }
     };
     const todos = (d.todo || []).map(todoInfo).filter(Boolean);
-    const todoCard = `<section class="glass card up grow1" style="display:flex;flex-direction:column;gap:10px">
-      <div style="display:flex;justify-content:space-between;align-items:center"><h2 style="font-size:18px">สิ่งที่ต้องติดตาม</h2>${todos.length ? `<span class="pill pill-warn">${todos.length} รายการ</span>` : ''}</div>
-      ${todos.length ? todos.map((x) => `<a class="todo ${x.c}" href="${x.h}" ${x.m ? `data-lab-month="${x.m}"` : ''}>${ic(x.i, 20)}<span style="flex:1;min-width:0"><b>${esc(x.t)}</b><span class="xs">${esc(x.s)}</span></span>${ic('right', 16)}</a>`).join('')
-        : `<div class="todo ok">${ic('check', 20)}<span style="flex:1"><b>ทุกอย่างเรียบร้อย</b><span class="xs">ไม่มีรายการค้าง</span></span></div>`}
-    </section>`;
-
-    const kpis = METRICS.map((m) => {
-      const v = latest ? latest[m.k] : null; const e = evalMetric(m.k, v);
-      const pct = e.st === 'none' ? 0 : Math.max(4, Math.min(100, ((Number(v) - m.scale[0]) / (m.scale[1] - m.scale[0])) * 100));
-      const color = e.st === 'out' ? '#C2410C' : '#0E7C86';
-      const pill = e.st === 'ok' ? '<span class="pill pill-ok">ผ่าน</span>' : e.st === 'out' ? '<span class="pill pill-warn">นอกเกณฑ์</span>' : '<span class="pill pill-none">ไม่ได้วัด</span>';
-      return `<div class="glass kpi up" title="${esc(e.r.txt)}">
-        <svg width="64" height="64" viewBox="0 0 64 64"><circle cx="32" cy="32" r="26" fill="none" stroke="#E3ECEF" stroke-width="7"/><circle class="ring" cx="32" cy="32" r="26" fill="none" stroke="${color}" stroke-width="7" stroke-linecap="round" stroke-dasharray="163" stroke-dashoffset="${(163 * (1 - pct / 100)).toFixed(1)}"/></svg>
-        <div style="min-width:0"><div class="small muted">${m.short}</div><div><span class="val">${fmtNum(v)}</span> <span class="xs muted">${m.unit}</span></div>${pill}</div></div>`;
+    const chips = MACHINES.map((m) => {
+      const st = latest ? latest[m.k] : ''; const bad = st === 'ชำรุด';
+      return `<span class="mchip ${bad ? 'bad' : ''}"><i></i>${m.name.replace('เครื่อง', '')}${bad ? ' ชำรุด' : ''}</span>`;
     }).join('');
-
-    /* ---- ไอเดีย 5: หน้าปัด pH ---- */
-    const ph = latest ? latest.ph : null;
-    const rp = rule('ph');
-    const z1 = rp.min !== null ? Math.max(0, Math.min(100, rp.min / 14 * 100)) : 0;
-    const z2 = rp.max !== null ? Math.max(z1, Math.min(100, rp.max / 14 * 100)) : 100;
-    const phPct = ph === null ? 0 : Math.max(0, Math.min(100, ph / 14 * 100));
-    const phSt = evalMetric('ph', ph).st;
-    const arc = 'M30 105 A80 80 0 0 1 190 105';
-    const gauge = `<section class="glass card up" style="display:flex;flex-direction:column;align-items:center;gap:4px">
-      <div style="align-self:stretch;display:flex;justify-content:space-between;align-items:center"><h2 style="font-size:18px">หน้าปัด pH</h2><span class="xs muted">${esc(rp.txt)}</span></div>
-      <svg role="img" aria-label="หน้าปัด pH ${ph === null ? 'ไม่มีข้อมูล' : fmtNum(ph)}" width="220" height="128" viewBox="0 0 220 128">
-        <path d="${arc}" pathLength="100" fill="none" stroke="#F6C9AE" stroke-width="16" stroke-dasharray="${z1.toFixed(2)} 200"/>
-        <path d="${arc}" pathLength="100" fill="none" stroke="#7FD4C5" stroke-width="16" stroke-dasharray="0 ${z1.toFixed(2)} ${(z2 - z1).toFixed(2)} 200"/>
-        <path d="${arc}" pathLength="100" fill="none" stroke="#F6C9AE" stroke-width="16" stroke-dasharray="0 ${z2.toFixed(2)} ${(100 - z2).toFixed(2)} 200"/>
-        ${ph === null ? '' : `<g class="needle" style="transform:rotate(${(-90 + phPct * 1.8).toFixed(1)}deg)"><line x1="110" y1="105" x2="110" y2="36" stroke="#0B3D4F" stroke-width="4" stroke-linecap="round"/></g>`}
-        <circle cx="110" cy="105" r="8" fill="#0B3D4F"/>
-        <g font-size="10" fill="#4E6B77" font-family="IBM Plex Sans Thai"><text x="30" y="124" text-anchor="middle">0</text><text x="110" y="16" text-anchor="middle">7</text><text x="190" y="124" text-anchor="middle">14</text></g>
-      </svg>
-      <div><span style="font-family:var(--head);font-size:28px;font-weight:600">${fmtNum(ph)}</span> ${ph === null ? '<span class="pill pill-none">ไม่มีข้อมูล</span>' : phSt === 'out' ? '<span class="pill pill-warn">นอกเกณฑ์</span>' : '<span class="pill pill-ok">อยู่ในเกณฑ์</span>'}</div>
+    const hero = `<section class="hero hero2 up">
+      <div class="blob" aria-hidden="true"></div>
+      <div class="hero-col">
+        ${d.todayChecked
+          ? `<div class="hero-badge"><i></i>ตรวจแล้ววันนี้ · ${esc((d.todayRecord.ts || '').slice(11, 16))} น.</div>`
+          : '<div class="hero-badge warn"><i></i>ยังไม่ได้บันทึกการตรวจวันนี้</div>'}
+        <div class="hero-title">${latest ? `ระบบทำงานปกติ ${okMachines} ใน 3 เครื่อง` : 'ยังไม่มีข้อมูลการตรวจ'}</div>
+        <div class="mchips">${latest ? chips : ''}</div>
+        <div class="hero-stats xs">ตรวจต่อเนื่อง <b>${d.streak}</b> วัน · เดือนนี้ <b>${d.monthDays}/${d.daysInMonth}</b> วัน</div>
+      </div>
+      <div class="hero-col">
+        <div class="xs" style="color:#A9D9DD">${todos.length ? `ต้องติดตาม ${todos.length} รายการ` : 'ไม่มีรายการค้าง'}</div>
+        ${todos.length ? todos.map((x) => `<a class="htodo" href="${x.h}" ${x.fy ? `data-fy="${x.fy}" data-q="${x.q}"` : ''}>${ic(x.i, 18, x.c)}<span>${esc(x.t)}</span>${ic('right', 15, '#A9D9DD')}</a>`).join('')
+          : `<div class="htodo">${ic('check', 18, '#7FE3E9')}<span>ทุกอย่างเรียบร้อย</span></div>`}
+        ${d.todayChecked ? '' : `<a class="btn" href="#/check" style="align-self:flex-start;border:0;background:#5CC8D0;color:#0B3D4F;margin-top:4px">${ic('plus', 16, 'currentColor', 2.4)}บันทึกเลย</a>`}
+      </div>
+      <div class="wave-box" style="height:46px" aria-hidden="true"><svg class="wv" height="46" viewBox="0 0 2400 46" preserveAspectRatio="none"><path d="M0 23 Q150 0 300 23 T600 23 T900 23 T1200 23 T1500 23 T1800 23 T2100 23 T2400 23 V46 H0Z" fill="rgba(92,200,208,.28)"/></svg></div>
     </section>`;
 
-    const labCard = `<a href="#/lab" class="glass card tile up" style="display:flex;flex-direction:column;gap:10px">
-      <div style="display:flex;justify-content:space-between;align-items:center"><span style="font-family:var(--head);font-weight:600;font-size:17px">ผลตรวจจากศูนย์</span>
-      <span style="width:34px;height:34px;border-radius:11px;background:var(--ind);display:flex;align-items:center;justify-content:center;box-shadow:0 6px 14px rgba(79,91,213,.35)">${ic('flask', 17, '#fff')}</span></div>
-      ${(d.labRecent || []).map((m) => `<div class="lab-mini ${m.status === 'missing' ? 'missing' : ''}"><span style="flex:1;font-size:14px">${thMonth(m.month, true)}</span><span class="pill ${LAB_PILL[m.status]}">${m.status === 'missing' ? 'รอผล / ยังไม่อัปโหลด' : LAB_TXT[m.status]}</span></div>`).join('')}</a>`;
-
-    /* ---- ไอเดีย 1: ปฏิทินการตรวจ ---- */
-    const cal = d.calendar || [];
-    const today = d.today || todayIso();
-    const calTip = { ok: 'ตรวจแล้ว ปกติ', bad: 'พบค่าผิดปกติ', miss: 'ไม่ได้ตรวจ', future: 'ยังไม่ถึง' };
-    const calendar = `<section class="glass card up grow1" style="min-width:290px">
-      <div class="sec-title" style="margin-bottom:10px"><h2>ปฏิทินการตรวจ</h2><span class="xs muted">5 สัปดาห์ล่าสุด</span></div>
-      <div class="cal">${['จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส', 'อา'].map((w) => `<span class="cal-h">${w}</span>`).join('')}
-        ${cal.map((c) => `<button type="button" class="cal-d ${c.status} ${c.date === today ? 'today' : ''}" data-cal="${c.date}" title="${thDate(c.date, true)} · ${calTip[c.status]}${c.n > 1 ? ' (' + c.n + ' รอบ)' : ''}" ${c.status === 'future' ? 'disabled' : ''}>${Number(c.date.slice(8))}</button>`).join('')}</div>
-      <div class="legend" style="margin-top:12px"><span><i style="background:var(--teal)"></i>ปกติ</span><span><i style="background:#F08A4B"></i>พบค่าผิดปกติ</span><span><i style="border:1.5px dashed #8F99E8"></i>ไม่ได้ตรวจ</span></div>
-    </section>`;
-
-    /* ---- ไอเดีย 4: อัตราผ่านเกณฑ์เดือนนี้ ---- */
-    const rates = (d.monthRates || []).filter((r) => r.n > 0);
-    const rateCard = `<section class="glass card up grow1" style="min-width:290px">
-      <div class="sec-title" style="margin-bottom:12px"><h2>อัตราผ่านเกณฑ์เดือนนี้</h2><span class="xs muted">ตรวจแล้ว ${d.monthDays} วัน</span></div>
-      ${rates.length ? `<div style="display:flex;flex-direction:column;gap:14px">${rates.map((r) => {
-        const m = METRICS.find((x) => x.k === r.k); const good = r.pct >= 90;
-        return `<div><div style="display:flex;justify-content:space-between;align-items:baseline;font-size:14px;margin-bottom:6px"><span>${m ? m.name : r.k} <span class="xs muted">· ผ่าน ${r.ok}/${r.n} ครั้ง</span></span><b style="color:${good ? 'var(--ok-fg)' : 'var(--bad-fg)'}">${r.pct}%</b></div>
-          <div class="rate"><i style="width:${r.pct}%;background:${good ? 'var(--teal)' : '#F08A4B'}"></i></div></div>`;
-      }).join('')}</div>` : '<div class="empty">ยังไม่มีข้อมูลการตรวจในเดือนนี้</div>'}
-    </section>`;
-
-    const machines = MACHINES.map((m) => {
-      const st = latest ? latest[m.k] : '';
-      const bad = st === 'ชำรุด';
-      return `<div class="machine ${bad ? 'bad' : ''}"><div class="mi">${ic(bad ? 'warn' : m.icon, 22)}</div><div style="flex:1;font-weight:500">${m.name}</div>
-        <span class="pill ${bad ? 'pill-bad' : st ? 'pill-ok' : 'pill-none'}" style="font-size:13px;padding:4px 12px">${esc(st || 'ไม่มีข้อมูล')}</span></div>`;
+    /* ---- การ์ดค่าตรวจวัด สีตามค่าที่ตรวจ ---- */
+    const series = d.series || [];
+    const cards = METRICS.map((m) => {
+      const v = latest ? latest[m.k] : null; const e = evalMetric(m.k, v);
+      const pill = e.st === 'ok' ? 'ผ่านเกณฑ์' : e.st === 'out' ? 'นอกเกณฑ์' : rule(m.k).min === null && rule(m.k).max === null && v !== null ? 'ไม่มีเกณฑ์' : 'ไม่ได้วัด';
+      const pillCls = e.st === 'out' ? 'out' : e.st === 'ok' ? 'ok' : 'none';
+      const sp = series.map((r) => r[m.k]).filter((x) => x !== null && x !== undefined).slice(-14);
+      let spark = '';
+      if (sp.length >= 2) {
+        const lo = Math.min(...sp), hi = Math.max(...sp);
+        const pts = sp.map((x, i) => [i * (100 / (sp.length - 1)), 30 - ((x - lo) / ((hi - lo) || 1)) * 26]);
+        const line = smoothPath(pts);
+        spark = `<svg aria-hidden="true" viewBox="0 0 100 34" preserveAspectRatio="none" class="spark"><path d="${line} L100 34 L0 34 Z" fill="${m.soft}"/><path d="${line}" fill="none" stroke="${m.color}" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linecap="round"/></svg>`;
+      } else spark = '<div class="spark"></div>';
+      return `<button type="button" class="mcard ${m.k === state.trendMetric ? 'on' : ''}" data-m="${m.k}" style="--mc:${m.color};--ms:${m.soft}">
+        <span class="mhead"><span class="micon">${ic(m.icon, 18, m.color)}</span><span class="xs muted">${m.name}</span></span>
+        <span><span class="mval">${fmtNum(v)}</span> <span class="xs muted">${m.unit}</span></span>
+        <span class="mpill ${pillCls}">${pill}</span>${spark}</button>`;
     }).join('');
 
     el.classList.toggle('no-anim', !!refresh);
-    el.innerHTML = head + `
-      <div class="row">${hero}${todoCard}</div>
-      <div class="small muted" style="margin-bottom:-8px">${latest ? 'ค่าตรวจวัดล่าสุด · ' + thDate(latest.date, true) : ''}</div>
-      <section class="kpis">${kpis}</section>
-      <div class="row">
-        <section class="glass card grow2 up">
-          <div class="sec-title"><div><h2>กราฟแนวโน้ม</h2><div class="small muted" id="trendRule"></div></div>
-            <div style="display:flex;flex-wrap:wrap;gap:8px">
-              <div class="tabs" role="group" aria-label="ช่วงเวลา">${[7, 30, 90].map((r) => `<button type="button" data-r="${r}" class="${r === state.trendRange ? 'on' : ''}">${r} วัน</button>`).join('')}</div>
-              <div class="tabs" role="group" aria-label="เลือกค่าที่แสดง">${METRICS.map((m) => `<button type="button" data-m="${m.k}" class="${m.k === state.trendMetric ? 'on' : ''}">${m.short}</button>`).join('')}</div>
-            </div></div>
-          <div id="chart"></div>
-          <div class="legend" style="margin-top:6px"><span><i style="background:var(--teal);height:3px"></i>ค่ารายวัน</span><span><i style="border-top:2px dashed #0B3D4F;height:0;border-radius:0"></i>ค่าเฉลี่ย 7 วัน</span><span><i style="background:#C2410C;border-radius:50%"></i>นอกเกณฑ์</span><span><i style="background:#DDF3EC"></i>ช่วงเกณฑ์</span></div>
-        </section>
-        <div class="grow1" style="display:flex;flex-direction:column;gap:20px">${gauge}${labCard}</div>
-      </div>
-      <div class="row">${calendar}${rateCard}
-        <section class="glass card grow1 up" style="display:flex;flex-direction:column;gap:12px;min-width:290px"><h2 style="font-size:18px">สถานะเครื่องจักร</h2>${machines}
-          ${latest && latest.note ? `<div class="small" style="padding:10px 12px;border-radius:12px;background:rgba(14,124,134,.06)"><b>หมายเหตุล่าสุด:</b> ${esc(latest.note)}</div>` : ''}</section>
-      </div>
-      <section class="glass card up"><div class="sec-title"><h2>บันทึกล่าสุด</h2><a href="#/history" class="small" style="text-decoration:none;font-weight:500">ดูทั้งหมด →</a></div>${recordsView(d.recent)}</section>`;
+    el.innerHTML = head + hero + `
+      <div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:-8px"><h2 style="font-size:18px">ค่าตรวจวัดล่าสุด</h2><span class="xs muted">${latest ? thDate(latest.date, true) + ' · ' : ''}แตะการ์ดเพื่อดูกราฟ</span></div>
+      <section class="mcards">${cards}</section>
+      <section class="glass card up" id="trendCard">
+        <div class="sec-title" style="margin-bottom:6px">
+          <div style="display:flex;align-items:center;gap:12px"><span class="mbar" id="tBar"></span><div><h2 id="tName"></h2><div class="small muted" id="tRule"></div></div></div>
+          <div class="tabs rtabs" role="group" aria-label="ช่วงเวลา">${[7, 30, 90].map((r) => `<button type="button" data-r="${r}">${r} วัน</button>`).join('')}</div>
+        </div>
+        <div id="chart"></div>
+        <div class="tstats" id="tStats"></div>
+      </section>
+      <a class="more-link" href="#/history">ดูปฏิทินการตรวจ อัตราผ่านเกณฑ์ และบันทึกทั้งหมด →</a>`;
 
-    const series = d.series || [];
     const drawChart = () => {
       const m = METRICS.find((x) => x.k === state.trendMetric);
-      $('#trendRule', el).textContent = m.name + ' · ' + state.trendRange + ' วันล่าสุด · ' + rule(m.k).txt;
-      $('#chart', el).innerHTML = chartSvg(series, m, state.trendRange, today);
+      const card = $('#trendCard', el); if (!card) return;
+      card.style.setProperty('--mc', m.color); card.style.setProperty('--ms', m.soft);
+      $('#tName', el).innerHTML = esc(m.name) + (m.unit ? ` <span class="small muted" style="font-weight:400">${m.unit}</span>` : '');
+      $('#tRule', el).textContent = state.trendRange + ' วันล่าสุด · ' + rule(m.k).txt;
+      $$('[data-r]', el).forEach((x) => x.classList.toggle('on', Number(x.dataset.r) === state.trendRange));
+      $$('.mcard', el).forEach((x) => x.classList.toggle('on', x.dataset.m === m.k));
+      const res = chartSvg(series, m, state.trendRange, today, $('#chart', el).clientWidth || 600);
+      $('#chart', el).innerHTML = res.svg;
+      $('#tStats', el).innerHTML = res.stats ? `<div><span class="xs muted">ค่าเฉลี่ย</span><b>${res.stats.avg}</b></div><div><span class="xs muted">อยู่ในเกณฑ์</span><b style="color:var(--ok-fg)">${res.stats.pass}</b></div><div><span class="xs muted">นอกเกณฑ์</span><b style="color:var(--bad-fg)">${res.stats.out} ครั้ง</b></div>` : '';
     };
-    $$('[data-m]', el).forEach((b) => b.addEventListener('click', () => {
-      state.trendMetric = b.dataset.m; $$('[data-m]', el).forEach((x) => x.classList.toggle('on', x === b)); drawChart();
+    state.redrawChart = drawChart;
+    $$('.mcard', el).forEach((b) => b.addEventListener('click', () => {
+      state.trendMetric = b.dataset.m; drawChart();
+      if (isMobile()) $('#trendCard', el).scrollIntoView({ behavior: 'smooth', block: 'start' });
     }));
-    $$('[data-r]', el).forEach((b) => b.addEventListener('click', () => {
-      state.trendRange = Number(b.dataset.r); $$('[data-r]', el).forEach((x) => x.classList.toggle('on', x === b)); drawChart();
-    }));
-    $$('[data-cal]', el).forEach((b) => b.addEventListener('click', () => {
-      if (b.classList.contains('miss')) { if (b.dataset.cal === today) location.hash = '#/check'; else toast('วันที่ ' + thDate(b.dataset.cal, true) + ' ไม่มีบันทึกการตรวจ'); return; }
-      Object.assign(state.hist, { from: b.dataset.cal, to: b.dataset.cal, q: '', page: 1 });
-      location.hash = '#/history';
-    }));
-    $$('[data-lab-month]', el).forEach((a) => a.addEventListener('click', () => {
-      const [y, mo] = a.dataset.labMonth.split('-').map(Number); state.labYear = y; state.labSel = mo - 1;
-    }));
+    $$('[data-r]', el).forEach((b) => b.addEventListener('click', () => { state.trendRange = Number(b.dataset.r); drawChart(); }));
+    $$('[data-fy]', el).forEach((a) => a.addEventListener('click', () => { state.labFy = Number(a.dataset.fy); state.labQ = Number(a.dataset.q) - 1; }));
     drawChart();
-    bindRecordButtons(el, d.recent);
   }
 
   const dayDiff = (a, b) => Math.round((Date.parse(a) - Date.parse(b)) / 864e5);
+  const f1 = (n) => n.toFixed(1);
+  function smoothPath(pts) {
+    return pts.map((p, i) => {
+      if (!i) return 'M' + f1(p[0]) + ' ' + f1(p[1]);
+      const p0 = pts[i - 2] || pts[i - 1], p1 = pts[i - 1], p3 = pts[i + 1] || p;
+      return 'C' + f1(p1[0] + (p[0] - p0[0]) / 6) + ' ' + f1(p1[1] + (p[1] - p0[1]) / 6) + ' ' + f1(p[0] - (p3[0] - p1[0]) / 6) + ' ' + f1(p[1] - (p3[1] - p1[1]) / 6) + ' ' + f1(p[0]) + ' ' + f1(p[1]);
+    }).join(' ');
+  }
+  let resizeT;
+  window.addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(() => { if (state.redrawChart && $('#chart')) state.redrawChart(); }, 200); });
 
-  /* ---- ไอเดีย 2: กราฟแนวโน้มตามช่วงเวลา + ค่าเฉลี่ย 7 วัน ---- */
-  function chartSvg(series, m, range, today) {
+  /* ---- กราฟแนวโน้ม: วาดตามความกว้างจริงของกล่อง ตัวหนังสือจึงไม่ถูกยืด ---- */
+  function chartSvg(series, m, range, today, width) {
     const start = isoOf(new Date(Date.parse(today) - (range - 1) * 864e5 + new Date().getTimezoneOffset() * 6e4));
     const pts = series.filter((r) => r.date >= start && r.date <= today && r[m.k] !== null && r[m.k] !== undefined)
       .map((r) => ({ x: dayDiff(r.date, start), v: Number(r[m.k]), d: r.date }));
-    if (pts.length < 2) return `<div class="empty">ช่วง ${range} วันนี้มีข้อมูล ${m.name} ไม่พอวาดกราฟ (ต้องมีอย่างน้อย 2 ครั้ง)</div>`;
+    if (pts.length < 2) return { svg: `<div class="empty">ช่วง ${range} วันนี้มีข้อมูล ${esc(m.name)} ไม่พอวาดกราฟ (ต้องมีอย่างน้อย 2 ครั้ง)</div>` };
     const r = rule(m.k);
-    const W = isMobile() ? 360 : 640, H = 230, L = isMobile() ? 34 : 44, R = 14, T = 18, B = 184;
+    const W = Math.max(280, Math.round(width)), mob = W < 520;
+    const H = mob ? 220 : 270, L = mob ? 34 : 44, R = mob ? 12 : 20, T = 36, B = H - 32;
     const vals = pts.map((p) => p.v);
     let lo = Math.min(...vals, r.min !== null ? r.min : Infinity), hi = Math.max(...vals, r.max !== null ? r.max : -Infinity);
     if (lo === hi) { lo -= 1; hi += 1; }
-    const padv = (hi - lo) * 0.12; lo -= padv; hi += padv;
+    const padv = (hi - lo) * 0.2; lo -= padv; hi += padv;
     const span = Math.max(range - 1, 1);
     const X = (x) => L + (x / span) * (W - L - R);
     const Y = (v) => B - ((v - lo) / (hi - lo)) * (B - T);
-    const pathOf = (arr) => arr.map((p, k) => (k ? 'L' : 'M') + X(p.x).toFixed(1) + ' ' + Y(p.v).toFixed(1)).join(' ');
-    const line = pathOf(pts);
-    const area = line + ` L${X(pts[pts.length - 1].x).toFixed(1)} ${B} L${X(pts[0].x).toFixed(1)} ${B} Z`;
-    const avg = pts.map((p) => { const w = pts.filter((q) => q.x <= p.x && q.x > p.x - 7); return { x: p.x, v: w.reduce((a, q) => a + q.v, 0) / w.length }; });
+    const xy = pts.map((p) => [X(p.x), Y(p.v)]);
+    const line = smoothPath(xy);
+    const last = xy[xy.length - 1], lastV = pts[pts.length - 1].v;
+    const area = line + ` L${f1(last[0])} ${B} L${f1(xy[0][0])} ${B} Z`;
+    const dec = m.k === 'sv30' ? 0 : m.k === 'temp' || m.k === 'do' ? 1 : 2;
     let band = '';
     if (r.min !== null || r.max !== null) {
       const y1 = Y(r.max !== null ? Math.min(r.max, hi) : hi), y2 = Y(r.min !== null ? Math.max(r.min, lo) : lo);
-      band = `<rect x="${L}" y="${y1.toFixed(1)}" width="${W - L - R}" height="${Math.max(0, y2 - y1).toFixed(1)}" rx="6" fill="#DDF3EC" opacity=".8"/>`;
+      band = `<rect x="${L}" y="${f1(y1)}" width="${W - L - R}" height="${f1(Math.max(0, y2 - y1))}" rx="10" fill="${m.soft}"/>
+        <text x="${L + 10}" y="${f1(y1 + 16)}" font-size="11" font-weight="600" fill="${m.color}">${esc(r.txt)}</text>`;
     }
-    const ticks = [hi - padv, (hi + lo) / 2, lo + padv].map((v) => `<text x="${L - 8}" y="${(Y(v) + 4).toFixed(1)}" text-anchor="end">${+v.toFixed(2)}</text><line x1="${L}" x2="${W - R}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" stroke="#DCE6E9" stroke-dasharray="4 6"/>`).join('');
+    const tv = [0, 1, 2, 3].map((k) => lo + padv + (hi - lo - 2 * padv) * (k / 3));
+    const ticks = tv.map((v) => `<line x1="${L}" x2="${W - R}" y1="${f1(Y(v))}" y2="${f1(Y(v))}" stroke="#E6EEF0"/><text x="${L - 8}" y="${f1(Y(v) + 4)}" text-anchor="end">${+v.toFixed(dec === 0 ? 0 : 1)}</text>`).join('');
     const mid = isoOf(new Date(Date.parse(start) + Math.floor(span / 2) * 864e5 + new Date().getTimezoneOffset() * 6e4));
     const xl = [[0, start, 'start'], [Math.floor(span / 2), mid, 'middle'], [span, today, 'end']]
-      .map(([x, dt, a]) => `<text x="${X(x).toFixed(1)}" y="${B + 24}" text-anchor="${a}">${thDate(dt)}</text>`).join('');
-    const dots = pts.map((p) => {
+      .map(([x, dt, a]) => `<text x="${f1(X(x))}" y="${B + 22}" text-anchor="${a}">${dt === today ? 'วันนี้' : thDate(dt)}</text>`).join('');
+    const outs = pts.filter((p) => evalMetric(m.k, p.v).st === 'out');
+    const dots = (range <= 30 ? pts : outs).map((p) => {
       const out = evalMetric(m.k, p.v).st === 'out';
-      if (!out && range > 30) return '';
-      return `<circle cx="${X(p.x).toFixed(1)}" cy="${Y(p.v).toFixed(1)}" r="${out ? 5.5 : 3.5}" fill="${out ? '#C2410C' : '#fff'}" stroke="${out ? '#fff' : '#0E7C86'}" stroke-width="2"><title>${thDate(p.d)}: ${fmtNum(p.v)} ${m.unit}</title></circle>`;
+      return `<circle cx="${f1(X(p.x))}" cy="${f1(Y(p.v))}" r="${out ? 5.5 : 3}" fill="${out ? '#C2410C' : '#fff'}" stroke="${out ? '#fff' : m.color}" stroke-width="2"><title>${thDate(p.d)}: ${fmtNum(p.v)} ${m.unit}</title></circle>`;
     }).join('');
-    return `<svg role="img" aria-label="กราฟแนวโน้ม ${esc(m.name)} ${range} วัน" width="100%" height="230" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" style="display:block">
-      <defs><linearGradient id="gfill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0E7C86" stop-opacity=".28"/><stop offset="1" stop-color="#0E7C86" stop-opacity="0"/></linearGradient></defs>
-      ${band}<g font-size="11" fill="#4E6B77" font-family="IBM Plex Sans Thai">${ticks}${xl}</g>
-      <path d="${area}" fill="url(#gfill)"/><path class="chart-line" pathLength="1" d="${line}" fill="none" stroke="#0E7C86" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-      <path d="${pathOf(avg)}" fill="none" stroke="#0B3D4F" stroke-width="2" stroke-dasharray="6 5" opacity=".55"/>${dots}</svg>`;
+    const bw = 64, bx = Math.min(W - R - bw + 6, Math.max(L, last[0] - bw / 2)), by = Math.max(4, last[1] - 40);
+    const svg = `<svg role="img" aria-label="กราฟแนวโน้ม ${esc(m.name)} ${range} วัน" width="100%" viewBox="0 0 ${W} ${H}" style="display:block;overflow:visible">
+      <defs><linearGradient id="gfill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${m.color}" stop-opacity=".3"/><stop offset="1" stop-color="${m.color}" stop-opacity="0"/></linearGradient></defs>
+      ${band}<g font-size="11" fill="#6B8590" font-family="IBM Plex Sans Thai, sans-serif">${ticks}${xl}</g>
+      <path d="${area}" fill="url(#gfill)"/>
+      <path class="chart-line" pathLength="1" d="${line}" fill="none" stroke="${m.color}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>${dots}
+      <circle cx="${f1(last[0])}" cy="${f1(last[1])}" r="10" fill="${m.color}" opacity=".18"/><circle cx="${f1(last[0])}" cy="${f1(last[1])}" r="5.5" fill="#fff" stroke="${m.color}" stroke-width="3"/>
+      <rect x="${f1(bx)}" y="${f1(by)}" width="${bw}" height="26" rx="13" fill="${m.color}"/>
+      <text x="${f1(bx + bw / 2)}" y="${f1(by + 17.5)}" text-anchor="middle" font-size="13" font-weight="600" fill="#fff" font-family="Prompt, sans-serif">${fmtNum(lastV)}</text></svg>`;
+    const hasRule = r.min !== null || r.max !== null;
+    const passN = pts.filter((p) => evalMetric(m.k, p.v).st === 'ok').length;
+    return { svg, stats: { avg: (vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(dec), pass: hasRule ? Math.round(passN / pts.length * 100) + '%' : '–', out: outs.length } };
   }
 
   /* ---------- ตาราง/การ์ด บันทึกการตรวจ (ใช้ร่วมกัน) ---------- */
@@ -803,7 +773,7 @@
         if (rec) {
           Object.assign(p, { row: rec.row, ts: rec.ts, removePhoto: !!f.removePhoto && !f.photo });
           await api('updateCheck', p);
-          cacheDrop('dash', 'hist');
+          cacheDrop('dash', 'hist', 'summary');
           state.editRec = null;
           await successPop('แก้ไขบันทึกเรียบร้อย', thDate(f.date, true) + ' · เก็บประวัติการแก้ไขแล้ว');
           location.hash = back;
@@ -811,7 +781,7 @@
         }
         await api('saveCheck', p);
         state.form = null;
-        cacheDrop('dash', 'hist');
+        cacheDrop('dash', 'hist', 'summary');
         await successPop('บันทึกผลการตรวจเรียบร้อย', thDate(f.date, true) + ' · บันทึกลง Google Sheets แล้ว');
         location.hash = '#/dashboard';
       } catch (ex) { btnBusy(sbtn, false); toast(ex.message, true); }
@@ -822,55 +792,65 @@
       btnBusy(del, true, 'กำลังลบ…');
       try {
         await api('deleteCheck', { row: rec.row, ts: rec.ts });
-        cacheDrop('dash', 'hist'); state.editRec = null;
+        cacheDrop('dash', 'hist', 'summary'); state.editRec = null;
         toast('ลบบันทึกแล้ว'); location.hash = back;
       } catch (e) { btnBusy(del, false); toast(e.message, true); }
     });
     renderPhoto(); refresh();
   }
 
-  /* ================= หน้า: ผลตรวจจากศูนย์ ================= */
-  async function pageLab(el, alive) {
-    const now = new Date(); const cy = now.getFullYear();
-    const years = [cy, cy - 1, cy - 2, cy - 3];
-    el.innerHTML = pageHead('เอกสารผลตรวจรายเดือน · เก็บใน Google Drive', 'ผลตรวจจากศูนย์ตรวจคุณภาพน้ำ',
-      `<label class="btn" style="cursor:default">ปี <select id="labYear" aria-label="เลือกปี" style="border:0;outline:0;background:transparent;font-weight:600">${years.map((y) => `<option value="${y}" ${y === state.labYear ? 'selected' : ''}>${y + 543}</option>`).join('')}</select></label>
-       <button class="btn btn-primary" data-upload>${ic('upload', 18, 'currentColor', 2.2)}อัปโหลดผลตรวจ</button>`) +
-      `<div class="only-mobile" style="display:flex;gap:10px"><label class="btn" style="flex:1">ปี <select id="labYearM" style="border:0;outline:0;background:transparent;font-weight:600">${years.map((y) => `<option value="${y}" ${y === state.labYear ? 'selected' : ''}>${y + 543}</option>`).join('')}</select></label>
-       <button class="btn btn-primary" style="flex:2" data-upload>${ic('upload', 18, 'currentColor', 2.2)}อัปโหลดผลตรวจ</button></div>
-       <div id="labBody"></div>`;
-    ['#labYear', '#labYearM'].forEach((s) => $(s, el).addEventListener('change', (e) => {
-      state.labYear = Number(e.target.value); state.labSel = state.labYear === cy ? now.getMonth() : 0; loadLab();
-    }));
-    $$('[data-upload]', el).forEach((b) => b.addEventListener('click', () => uploadModal()));
+  /* ================= หน้า: ผลตรวจจากศูนย์ (รายไตรมาส ตามปีงบประมาณ) ================= */
+  const Q_ST = {
+    pass: { t: 'ผ่านเกณฑ์', c: '#0E7C86', i: 'check' }, fail: { t: 'ไม่ผ่านเกณฑ์', c: '#C2410C', i: 'x' },
+    na: { t: 'ไม่ระบุผล', c: '#6B8590', i: 'file' }, due: { t: 'รอผลตรวจ', c: '#4F5BD5', i: 'clock' },
+    missing: { t: 'ไม่มีผลตรวจ', c: '#C2410C', i: 'warn' }, future: { t: 'ยังไม่ถึง', c: '#C9D6DA', i: 'minus' },
+  };
+  const qMonths = (q) => {
+    const [a, b] = [q.months[0], q.months[2]].map((x) => x.split('-').map(Number));
+    return TH_M[a[1] - 1] + ' – ' + TH_M[b[1] - 1] + ' ' + String(b[0] + 543).slice(-2);
+  };
+  const curFy = () => { const d = new Date(); return (d.getMonth() >= 9 ? d.getFullYear() + 1 : d.getFullYear()) + 543; };
 
-    const lkey = () => 'lab:' + state.labYear;
+  async function pageLab(el, alive) {
+    if (!state.labFy) state.labFy = curFy();
+    const fys = [curFy(), curFy() - 1, curFy() - 2];
+    el.innerHTML = pageHead('ส่งตรวจไตรมาสละ 1 ครั้ง · เก็บไฟล์ใน Google Drive', 'ผลตรวจคุณภาพน้ำรายไตรมาส',
+      `<div class="tabs" role="group" aria-label="เลือกปีงบประมาณ" style="background:#fff">${fys.map((y) => `<button type="button" class="fyb" data-fy="${y}">ปีงบ ${y}</button>`).join('')}</div>`) +
+      `<div class="only-mobile tabs" role="group" aria-label="เลือกปีงบประมาณ" style="background:#fff;display:grid;grid-template-columns:repeat(3,minmax(0,1fr))">${fys.map((y) => `<button type="button" class="fyb" data-fy="${y}">ปีงบ ${y}</button>`).join('')}</div>
+       <div id="labBody" style="display:flex;flex-direction:column;gap:18px"></div>`;
+    const markFy = () => $$('[data-fy]', el).forEach((b) => b.classList.toggle('on', Number(b.dataset.fy) === state.labFy));
+    $$('[data-fy]', el).forEach((b) => b.addEventListener('click', () => { state.labFy = Number(b.dataset.fy); state.labQ = null; markFy(); loadLab(); }));
+    markFy();
+
+    const lkey = () => 'labq:' + state.labFy;
     async function loadLab(force) {
       if (force) cacheDrop(lkey());
       const box = $('#labBody', el);
-      if (!cacheGet(lkey()) && box) box.innerHTML = `<div class="stats">${skel(84, 4)}</div><div style="margin-top:20px">${skel(320)}</div>`;
-      const year = state.labYear;
-      await swr(lkey(), 'labList', { year }, (d, refresh) => {
-        if (year !== state.labYear || !alive()) return;
+      if (!cacheGet(lkey())) box.innerHTML = `${skel(120)}<div class="qcards">${skel(150, 4)}</div>${skel(200)}`;
+      const fy = state.labFy;
+      await swr(lkey(), 'labList', { fy }, (d, refresh) => {
+        if (fy !== state.labFy || !alive()) return;
         state.lab = d; renderLab(refresh);
       }, alive);
     }
+
     function detailHtml() {
-      const L = state.lab; const m = L.months[state.labSel];
-      const files = m.files.map((f) => `<div style="display:flex;flex-direction:column;gap:8px;padding:12px;border-radius:18px;background:rgba(255,255,255,.7)">
-          <div class="file"><div class="ft"><b>${f.mimeType === 'application/pdf' ? 'PDF' : 'IMG'}</b></div>
-            <div style="flex:1;min-width:0"><div class="fn">${esc(f.fileName)}</div><div class="xs muted">${f.receivedDate ? 'รับผล ' + thDate(f.receivedDate) + ' · ' : ''}${esc(f.uploadedBy)} · ${fmtSize(f.size)}</div></div>
-            <span class="pill ${LAB_PILL[f.result]}">${LAB_TXT[f.result]}</span></div>
-          ${f.lab || f.note ? `<div class="small" style="color:#33505C;line-height:1.6">${f.lab ? esc(f.lab) : ''}${f.note ? (f.lab ? ' · ' : '') + esc(f.note) : ''}</div>` : ''}
-          <div class="file-actions"><button class="btn btn-primary" data-view="${esc(f.id)}" style="height:44px">${ic('eye')}เปิดดู</button><button class="btn" data-dl="${esc(f.id)}" style="height:44px">${ic('download')}ดาวน์โหลด</button></div>
-          ${isAdmin() ? `<button class="small" data-del="${esc(f.id)}" style="align-self:flex-end;border:0;background:transparent;color:var(--bad-fg);cursor:pointer;padding:6px">${ic('trash', 14)} ลบไฟล์</button>` : ''}
-        </div>`).join('');
-      return `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px">
-              <div><div class="small muted">เดือนที่เลือก</div><div style="font-family:var(--head);font-size:22px;font-weight:600">${thMonth(m.month, true)}</div></div>
-              <span class="pill ${LAB_PILL[m.status]}" style="font-size:13px;padding:6px 14px">${LAB_TXT[m.status]}</span></div>
-            ${m.files.length ? files : `<div style="padding:28px 20px;border-radius:16px;border:2px dashed var(--ind-line);background:rgba(79,91,213,.05);text-align:center">
-              ${ic('file', 40, '#4F5BD5', 1.6)}<div style="font-weight:500;margin-top:8px">ยังไม่มีผลตรวจของเดือนนี้</div><div class="small muted">อัปโหลดไฟล์ PDF หรือรูปถ่ายเอกสาร</div></div>`}
-            <button class="btn ${m.files.length ? '' : 'btn-ind'}" data-upload-month="${m.month}">${ic('upload')}${m.files.length ? 'อัปโหลดไฟล์เพิ่ม / แทนผลเดิม' : 'อัปโหลดผลตรวจเดือนนี้'}</button>`;
+      const L = state.lab; const q = L.quarters[state.labQ]; const st = Q_ST[q.status];
+      const files = q.files.map((f) => `<div class="file" style="flex-wrap:wrap">
+          <div class="ft"><b>${f.mimeType === 'application/pdf' ? 'PDF' : 'IMG'}</b></div>
+          <div style="flex:1 1 200px;min-width:0"><div class="fn">${esc(f.fileName)}</div>
+            <div class="xs muted">${f.sampleDate ? 'เก็บตัวอย่าง ' + thDate(f.sampleDate) + ' · ' : ''}${f.receivedDate ? 'รับผล ' + thDate(f.receivedDate) + ' · ' : ''}${fmtSize(f.size)}</div>
+            ${f.lab || f.note ? `<div class="xs" style="color:#33505C">${esc([f.lab, f.note].filter(Boolean).join(' · '))}</div>` : ''}</div>
+          <span class="qpill st-${f.result}">${Q_ST[f.result] ? Q_ST[f.result].t : f.result}</span>
+          <div style="display:flex;gap:8px;flex:${isMobile() ? '1 1 100%' : '0 0 auto'}">
+            <button class="btn btn-primary" data-view="${esc(f.id)}" style="flex:1;height:42px">${ic('eye', 16)}เปิดดู</button>
+            <button class="btn" data-dl="${esc(f.id)}" style="flex:1;height:42px">${ic('download', 16)}ดาวน์โหลด</button>
+            ${isAdmin() ? `<button class="btn btn-icon" data-del="${esc(f.id)}" aria-label="ลบไฟล์" style="height:42px;width:42px;color:var(--bad-fg)">${ic('trash', 16)}</button>` : ''}
+          </div></div>`).join('');
+      return `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+          <h2 style="font-size:18px">ไตรมาส ${q.q} · ${qMonths(q)}</h2><span class="qpill st-${q.status}" style="font-size:13px">${st.t}</span></div>
+        ${q.files.length ? files : `<div style="padding:24px 18px;border-radius:16px;border:2px dashed var(--ind-line);background:rgba(79,91,213,.04);text-align:center;color:var(--ind-fg);font-weight:500">${q.status === 'future' ? 'ยังไม่ถึงรอบตรวจของไตรมาสนี้' : q.status === 'missing' ? 'ไตรมาสนี้ไม่มีผลตรวจ' : 'ยังไม่ได้อัปโหลดผลตรวจของไตรมาสนี้'}</div>`}
+        ${q.status !== 'future' ? `<button class="btn" data-up="${state.labQ}">${ic('upload')}${q.files.length ? 'อัปโหลดไฟล์เพิ่ม (เช่น ผลตรวจซ้ำ)' : 'อัปโหลดผลตรวจของไตรมาสนี้'}</button>` : ''}`;
     }
     function bindDetail() {
       const box = $('#labDetail', el);
@@ -881,65 +861,76 @@
         loading(true);
         try { await api('labDelete', { id: b.dataset.del }); cacheDrop('dash'); toast('ลบไฟล์แล้ว'); await loadLab(true); } catch (e) { toast(e.message, true); } finally { loading(false); }
       }));
-      $$('[data-upload-month]', box).forEach((b) => b.addEventListener('click', () => uploadModal(b.dataset.uploadMonth)));
+      $$('[data-up]', box).forEach((b) => b.addEventListener('click', () => uploadModal(Number(b.dataset.up))));
     }
+
     function renderLab(refresh) {
-      const L = state.lab; const s = L.summary;
-      const isCur = L.year === cy;
-      const tiles = L.months.map((m, i) => {
-        const future = isCur && i > now.getMonth() && m.status === 'missing';
-        const sub = future ? 'ยังไม่ถึง' : LAB_TXT[m.status] + (m.files.length > 1 ? ` · ${m.files.length} ไฟล์` : '');
-        return `<button type="button" class="mo ${m.status} ${future ? 'future' : ''} ${i === state.labSel ? 'sel' : ''}" data-i="${i}">
-          <span class="top"><b>${TH_M[i]}</b><span class="d"></span></span><span class="s">${sub}</span></button>`;
+      const L = state.lab;
+      const isCurFy = L.fy === L.now.fy;
+      if (state.labQ === null || state.labQ === undefined) state.labQ = isCurFy ? L.now.q - 1 : 0;
+      const nq = isCurFy ? L.quarters[L.now.q - 1] : null;
+      let banner = '';
+      if (nq) {
+        const total = dayDiff(nq.endDate, nq.startDate) + 1, left = Math.max(0, dayDiff(nq.endDate, L.today));
+        const pct = Math.round(((total - left) / total) * 100);
+        banner = `<section class="qnow up">
+          <div style="flex:1 1 240px"><div class="small" style="color:#A9D9DD">รอบตรวจปัจจุบัน</div>
+            <div style="font-family:var(--head);font-size:24px;font-weight:600">ไตรมาส ${nq.q} ปีงบ ${nq.fy}</div><div class="small" style="color:#C6E7EA">${qMonths(nq)}</div></div>
+          ${nq.files.length ? `<span class="qpill st-${nq.status}" style="font-size:14px;padding:8px 14px">${Q_ST[nq.status].t} ✓</span>` : `
+          <div style="flex:1 1 220px;display:flex;flex-direction:column;gap:10px">
+            <div><span style="font-family:var(--head);font-size:34px;font-weight:700;color:#B8C0FF">${left}</span> <span class="small" style="color:#C6E7EA">วันก่อนสิ้นไตรมาส · ยังไม่มีผลตรวจ</span></div>
+            <div class="qbar"><i style="width:${pct}%"></i></div></div>
+          <button class="btn btn-lg" data-up="${nq.q - 1}" style="border:0;background:#B8C0FF;color:#1E2470">${ic('upload', 18, 'currentColor', 2.2)}อัปโหลดผลไตรมาสนี้</button>`}
+        </section>`;
+      }
+      const cards = L.quarters.map((q, i) => {
+        const st = Q_ST[q.status];
+        const sub = q.files.length ? (q.files[q.files.length - 1].sampleDate ? 'เก็บตัวอย่าง ' + thDate(q.files[q.files.length - 1].sampleDate) + ' · ' : '') + q.files.length + ' ไฟล์'
+          : q.status === 'due' ? 'ไตรมาสปัจจุบัน' : q.status === 'missing' ? 'เลยกำหนดแล้ว' : 'ยังไม่ถึงรอบ';
+        return `<button type="button" class="qcard ${q.status} ${i === state.labQ ? 'on' : ''} ${nq && nq.q === q.q ? 'now' : ''}" data-qi="${i}" style="--qc:${st.c}">
+          <span style="display:flex;align-items:center;gap:10px"><span class="qicon">${ic(st.i, 18, 'currentColor', 2.4)}</span>
+          <span style="min-width:0"><b style="display:block;font-family:var(--head);font-size:17px">ไตรมาส ${q.q}</b><span class="xs muted">${qMonths(q)}</span></span></span>
+          <span class="qpill st-${q.status}">${st.t}</span><span class="xs muted">${sub}</span></button>`;
       }).join('');
+      const prev = L.prev.map((p) => `<div class="st-${p.status}">Q${p.q}<div style="font-weight:500;font-size:11px;margin-top:2px">${Q_ST[p.status].t}</div></div>`).join('');
       const body = $('#labBody', el);
       body.classList.toggle('no-anim', !!refresh);
-      body.innerHTML = `
-        <section class="stats" aria-label="สรุปปี">
-          <div class="glass stat up"><span class="small muted">อัปโหลดแล้ว</span><b>${s.uploaded}<span class="small muted" style="font-weight:400"> / 12 เดือน</span></b></div>
-          <div class="glass stat up"><span class="small muted">ผ่านเกณฑ์</span><b style="color:var(--ok-fg)">${s.pass}</b></div>
-          <div class="glass stat up"><span class="small muted">ไม่ผ่านเกณฑ์</span><b style="color:var(--bad-fg)">${s.fail}</b></div>
-          <div class="glass stat up"><span class="small muted">ยังไม่มีไฟล์</span><b style="color:var(--ind)">${s.missing}</b></div>
-        </section>
-        <div class="row" style="margin-top:20px;align-items:flex-start">
-          <section class="glass card grow2 up" style="flex:3 1 420px">
-            <div class="sec-title"><h2>ปฏิทินผลตรวจ ปี ${L.year + 543}</h2>
-              <div class="legend"><span><i style="background:var(--teal)"></i>ผ่าน</span><span><i style="background:var(--bad)"></i>ไม่ผ่าน</span><span><i style="border:1.5px dashed var(--ind)"></i>ยังไม่มีไฟล์</span></div></div>
-            <div class="months">${tiles}</div>
-          </section>
-          <aside class="glass card pop grow1" style="flex:2 1 300px;display:flex;flex-direction:column;gap:12px" id="labDetail">${detailHtml()}</aside>
-        </div>`;
-      $$('[data-i]', el).forEach((b) => b.addEventListener('click', () => {
-        // เปลี่ยนเดือน: อัปเดตเฉพาะส่วนรายละเอียด ไม่วาดใหม่ทั้งหน้า
-        state.labSel = Number(b.dataset.i);
-        $$('[data-i]', el).forEach((x) => x.classList.toggle('sel', x === b));
-        const box = $('#labDetail', el);
+      body.innerHTML = banner + `
+        <div style="display:flex;justify-content:space-between;align-items:baseline"><h2 style="font-size:18px">ปีงบประมาณ ${L.fy} <span class="small muted" style="font-weight:400">(ต.ค. ${String(L.fy - 1).slice(-2)} – ก.ย. ${String(L.fy).slice(-2)})</span></h2></div>
+        <div class="qcards">${cards}</div>
+        <section class="glass card pop" id="labDetail" style="display:flex;flex-direction:column;gap:12px">${detailHtml()}</section>
+        <section><div class="small muted" style="margin-bottom:8px">สรุปปีงบ ${L.fy - 1}</div><div class="qprev">${prev}</div></section>`;
+      $$('[data-qi]', body).forEach((b) => b.addEventListener('click', () => {
+        state.labQ = Number(b.dataset.qi);
+        $$('[data-qi]', body).forEach((x) => x.classList.toggle('on', x === b));
+        const box = $('#labDetail', body);
         box.innerHTML = detailHtml(); bindDetail();
         body.classList.remove('no-anim'); box.classList.remove('pop'); void box.offsetWidth; box.classList.add('pop');
         if (isMobile()) box.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }));
+      $$('.qnow [data-up]', body).forEach((b) => b.addEventListener('click', () => uploadModal(Number(b.dataset.up))));
       bindDetail();
     }
 
-    function uploadModal(month) {
-      const L = state.lab;
-      const sel = month || (L ? L.months[state.labSel].month : state.labYear + '-' + pad(state.labSel + 1));
+    function uploadModal(qi) {
+      const L = state.lab; const q = L.quarters[qi];
+      const today = L.today;
+      const defDate = today >= q.startDate && today <= q.endDate ? today : q.endDate < today ? q.endDate : q.startDate;
       const up = { files: [], result: 'pass' };
-      const opts = [];
-      [state.labYear, state.labYear - 1].forEach((y) => { for (let i = 12; i >= 1; i--) { const ym = y + '-' + pad(i); opts.push(`<option value="${ym}" ${ym === sel ? 'selected' : ''}>${thMonth(ym, true)}</option>`); } });
       modal(`${modalHead('อัปโหลดผลตรวจคุณภาพน้ำ')}
+        <div class="edit-bar" style="padding:12px 14px;margin-bottom:14px">${ic('clock', 18)}<span>รอบ: <b>ไตรมาส ${q.q} ปีงบ ${q.fy}</b> (${qMonths(q)})</span></div>
         <input type="file" id="uFiles" accept="application/pdf,image/*" multiple hidden>
         <input type="file" id="uCam" accept="image/*" capture="environment" hidden>
         <button type="button" class="drop" id="uDrop">
           <span style="width:54px;height:54px;border-radius:18px;background:var(--ok-bg);display:flex;align-items:center;justify-content:center">${ic('cloud', 26, '#0E7C86')}</span>
-          <b>ลากไฟล์มาวางที่นี่ หรือคลิกเพื่อเลือกไฟล์</b><span class="small muted">PDF, JPG, PNG ไม่เกิน 10 MB · เลือกได้หลายไฟล์</span></button>
+          <b>ลากไฟล์มาวาง หรือคลิกเพื่อเลือกไฟล์</b><span class="small muted">PDF, JPG, PNG ไม่เกิน 10 MB · เลือกได้หลายไฟล์</span></button>
         <button type="button" class="btn btn-block only-mobile" id="uCamBtn" style="margin-top:10px">${ic('camera')}ถ่ายรูปเอกสารด้วยกล้อง</button>
         <div id="uList"></div>
         <div class="grid2" style="margin-top:18px">
-          <label class="field">เดือนของผลตรวจ<span class="input"><select id="uMonth">${opts.join('')}</select></span></label>
-          <label class="field">วันที่รับผล<span class="input"><input type="date" id="uDate" value="${todayIso()}"></span></label>
+          <label class="field">วันที่เก็บตัวอย่าง<span class="input"><input type="date" id="uSample" value="${defDate}" min="${q.startDate}" max="${q.endDate < today ? q.endDate : today}"></span></label>
+          <label class="field">วันที่รับผล<span class="input"><input type="date" id="uDate" value="${today}" max="${today}"></span></label>
         </div>
-        <label class="field" style="margin-top:14px">หน่วยงานผู้ตรวจ<span class="input"><input id="uLab" value="${esc((state.lab && state.lab.labCenter) || (state.settings && state.settings.lab_center) || '')}"></span></label>
+        <label class="field" style="margin-top:14px">หน่วยงานผู้ตรวจ<span class="input"><input id="uLab" value="${esc(L.labCenter || (state.settings && state.settings.lab_center) || '')}"></span></label>
         <div class="field" style="margin:16px 0 8px">สรุปผลตามเอกสาร</div>
         <div class="chips" id="uRes">${[['pass', 'ผ่านเกณฑ์'], ['fail', 'ไม่ผ่านเกณฑ์'], ['na', 'ยังไม่ระบุ']].map(([k, l]) => `<button type="button" class="chip" data-r="${k}">${l}</button>`).join('')}</div>
         <label class="field" style="margin-top:16px">หมายเหตุ<textarea class="ta" id="uNote" rows="2" placeholder="เช่น ค่า BOD สูงกว่าเกณฑ์ ส่งตรวจซ้ำ"></textarea></label>
@@ -975,8 +966,9 @@
         $('#uSave', mEl).addEventListener('click', async () => {
           const todo = up.files.filter((x) => x.st !== 'done');
           if (!todo.length) return toast('กรุณาเลือกไฟล์อย่างน้อย 1 ไฟล์', true);
+          const sample = $('#uSample', mEl).value;
+          if (!sample || sample < q.startDate || sample > q.endDate) return toast('วันที่เก็บตัวอย่างต้องอยู่ในช่วง ' + qMonths(q), true);
           const btn = $('#uSave', mEl); btnBusy(btn, true, 'กำลังอัปโหลด…');
-          const month = $('#uMonth', mEl).value;
           let ok = 0;
           for (const x of todo) {
             x.st = 'busy'; drawList();
@@ -985,19 +977,16 @@
               if (x.file.type.startsWith('image/') && x.file.size > 2.5 * 1048576) {
                 const c = await compressImage(x.file, 2400, 0.85); data = c.data; mime = c.mime; name = name.replace(/\.\w+$/, '') + '.jpg';
               } else data = await fileToB64(x.file);
-              await api('labUpload', { month, receivedDate: $('#uDate', mEl).value, lab: $('#uLab', mEl).value, result: up.result, note: $('#uNote', mEl).value, file: { name, mime, data } });
+              await api('labUpload', { fy: q.fy, q: q.q, sampleDate: sample, receivedDate: $('#uDate', mEl).value, lab: $('#uLab', mEl).value, result: up.result, note: $('#uNote', mEl).value, file: { name, mime, data } });
               x.st = 'done'; ok++;
             } catch (e) { x.st = 'err'; toast(x.file.name + ': ' + e.message, true); }
             drawList();
           }
           btnBusy(btn, false);
           if (ok) {
-            const [yy, mm] = month.split('-').map(Number);
-            state.labYear = yy; state.labSel = mm - 1;
-            cacheDrop('dash');
-            $$('select', el).forEach((s) => { if (s.id.indexOf('labYear') === 0) s.value = String(yy); });
+            state.labQ = qi; cacheDrop('dash');
             loadLab(true);
-            if (up.files.every((x) => x.st === 'done')) { close(); successPop('อัปโหลดสำเร็จ', `${ok} ไฟล์ · ${thMonth(month, true)}`); }
+            if (up.files.every((x) => x.st === 'done')) { close(); successPop('อัปโหลดสำเร็จ', `${ok} ไฟล์ · ไตรมาส ${q.q} ปีงบ ${q.fy}`); }
             else toast(`อัปโหลดสำเร็จ ${ok} ไฟล์`);
           }
         });
@@ -1010,8 +999,9 @@
   /* ================= หน้า: ประวัติ ================= */
   async function pageHistory(el, alive) {
     const h = state.hist;
-    el.innerHTML = pageHead('ค้นหา ดูย้อนหลัง และส่งออกเป็นไฟล์ Excel (CSV)', 'ประวัติการตรวจ',
+    el.innerHTML = pageHead('ปฏิทินการตรวจ อัตราผ่านเกณฑ์ ค้นหาย้อนหลัง และส่งออก Excel', 'ประวัติ & สรุป',
       `<button class="btn btn-primary" id="hExport">${ic('download', 16)}ส่งออก Excel (CSV)</button>`) + `
+      <div class="row" id="sumRow">${cacheGet('summary') ? '' : skel(300, 2)}</div>
       <section class="glass card up">
         <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;align-items:end">
           <label class="field">ตั้งแต่วันที่<span class="input"><input type="date" id="hFrom" value="${esc(h.from)}"></span></label>
@@ -1040,6 +1030,34 @@
       $('#hPrev', box).addEventListener('click', () => { h.page--; load(); box.scrollIntoView({ behavior: 'smooth' }); });
       $('#hNext', box).addEventListener('click', () => { h.page++; load(); box.scrollIntoView({ behavior: 'smooth' }); });
     };
+    const drawSummary = (d, refresh) => {
+      if (d.settings) state.settings = d.settings;
+      const row = $('#sumRow', el); if (!row) return;
+      row.classList.toggle('no-anim', !!refresh);
+      const calTip = { ok: 'ตรวจแล้ว ปกติ', bad: 'พบค่าผิดปกติ', miss: 'ไม่ได้ตรวจ', future: 'ยังไม่ถึง' };
+      const rates = (d.monthRates || []).filter((r) => r.n > 0);
+      row.innerHTML = `<section class="glass card up grow1" style="min-width:290px">
+          <div class="sec-title" style="margin-bottom:10px"><h2>ปฏิทินการตรวจ</h2><span class="xs muted">5 สัปดาห์ล่าสุด · แตะวันที่เพื่อดูบันทึก</span></div>
+          <div class="cal">${['จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส', 'อา'].map((w) => `<span class="cal-h">${w}</span>`).join('')}
+          ${d.calendar.map((c) => `<button type="button" class="cal-d ${c.status} ${c.date === d.today ? 'today' : ''}" data-cal="${c.date}" title="${thDate(c.date, true)} · ${calTip[c.status]}" ${c.status === 'future' ? 'disabled' : ''}>${Number(c.date.slice(8))}</button>`).join('')}</div>
+          <div class="legend" style="margin-top:12px"><span><i style="background:var(--teal)"></i>ปกติ</span><span><i style="background:#F08A4B"></i>พบค่าผิดปกติ</span><span><i style="border:1.5px dashed #8F99E8"></i>ไม่ได้ตรวจ</span></div>
+        </section>
+        <section class="glass card up grow1" style="min-width:290px">
+          <div class="sec-title" style="margin-bottom:12px"><h2>อัตราผ่านเกณฑ์เดือนนี้</h2><span class="xs muted">ตรวจแล้ว ${d.monthDays} วัน</span></div>
+          ${rates.length ? `<div style="display:flex;flex-direction:column;gap:14px">${rates.map((r) => {
+            const m = METRICS.find((x) => x.k === r.k);
+            return `<div><div style="display:flex;justify-content:space-between;align-items:baseline;font-size:14px;margin-bottom:6px"><span>${m ? m.name : r.k} <span class="xs muted">· ผ่าน ${r.ok}/${r.n} ครั้ง</span></span><b style="color:${m ? m.color : 'inherit'}">${r.pct}%</b></div>
+              <div class="rate"><i style="width:${r.pct}%;background:${m ? m.color : 'var(--teal)'}"></i></div></div>`;
+          }).join('')}</div>` : '<div class="empty">ยังไม่มีข้อมูลการตรวจในเดือนนี้</div>'}
+        </section>`;
+      $$('[data-cal]', row).forEach((b) => b.addEventListener('click', () => {
+        if (b.classList.contains('miss')) { if (b.dataset.cal === d.today) location.hash = '#/check'; else toast('วันที่ ' + thDate(b.dataset.cal, true) + ' ไม่มีบันทึกการตรวจ'); return; }
+        Object.assign(h, { from: b.dataset.cal, to: b.dataset.cal, q: '', page: 1 });
+        $('#hFrom', el).value = h.from; $('#hTo', el).value = h.to; $('#hQ', el).value = '';
+        load().then(() => $('#hBody', el).scrollIntoView({ behavior: 'smooth', block: 'start' })).catch((e) => toast(e.message, true));
+      }));
+    };
+    swr('summary', 'summary', {}, drawSummary, alive).catch(() => {});
     $('#hGo', el).addEventListener('click', () => { read(); h.page = 1; load().catch((e) => toast(e.message, true)); });
     $('#hQ', el).addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#hGo', el).click(); });
     const exp = async () => {
