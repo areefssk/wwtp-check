@@ -428,3 +428,75 @@ a.todo:active{transform:scale(.97)}
 
 .edit-bar{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:14px 18px;border-radius:18px;background:#F0F2FD;border:1.5px solid #D5DAF8;color:var(--ind-fg)}
 .edit-bar b{color:var(--ink)}
+
+/* =====================================================================
+   v1.3 – หน้าภาพรวมแบบเรียบง่าย สีตามค่าที่ตรวจ + ผลตรวจรายไตรมาส
+   ===================================================================== */
+.hero2{display:flex;flex-wrap:wrap;gap:24px;justify-content:space-between;padding:24px 26px 58px}
+.hero-col{position:relative;flex:1 1 320px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.hero-title{font-family:var(--head);font-size:24px;font-weight:600;margin:4px 0 2px}
+.hero-stats{color:#A9D9DD}.hero-stats b{color:#fff;font-weight:600}
+.mchips{display:flex;flex-wrap:wrap;gap:8px}
+.mchip{display:inline-flex;align-items:center;gap:7px;padding:6px 12px;border-radius:999px;background:rgba(255,255,255,.1);font-size:13px}
+.mchip i{width:8px;height:8px;border-radius:50%;background:var(--aqua)}
+.mchip.bad{background:rgba(251,146,60,.22);color:#FFD9BD}.mchip.bad i{background:#FB923C}
+.htodo{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:14px;background:rgba(255,255,255,.08);color:#fff;text-decoration:none;font-size:14px;transition:background .2s,transform .15s}
+.htodo span{flex:1;min-width:0}
+a.htodo:hover{color:#fff;background:rgba(255,255,255,.14)}
+a.htodo:active{transform:scale(.97)}
+
+.mcards{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:14px}
+.mcard{text-align:left;font:inherit;color:var(--ink);background:#fff;border-radius:20px;padding:14px 14px 10px;display:flex;flex-direction:column;gap:6px;cursor:pointer;border:2px solid transparent;box-shadow:0 6px 18px rgba(11,61,79,.06);transition:transform .2s cubic-bezier(.3,.7,.4,1),box-shadow .25s,border-color .2s;animation:up .45s cubic-bezier(.2,.8,.2,1) both}
+.mcard.on{border-color:var(--mc);box-shadow:0 14px 30px color-mix(in srgb,var(--mc) 22%,transparent);transform:translateY(-2px)}
+.mcard:active{transform:scale(.96)}
+.mhead{display:flex;align-items:center;gap:8px}
+.micon{width:34px;height:34px;border-radius:11px;background:var(--ms);display:flex;align-items:center;justify-content:center;flex:none}
+.mval{font-family:var(--head);font-size:26px;font-weight:600}
+.mpill{align-self:flex-start;padding:2px 9px;border-radius:999px;font-size:11px;font-weight:600}
+.mpill.ok{background:var(--ms);color:var(--ink)}.mpill.out{background:var(--bad-bg);color:var(--bad-fg)}.mpill.none{background:#EEF3F5;color:var(--muted)}
+.spark{width:100%;height:34px;display:block}
+.mbar{width:12px;height:34px;border-radius:6px;background:var(--mc,var(--teal));transition:background .3s}
+#tName{font-size:20px}
+.rtabs button.on{background:var(--mc,var(--teal));color:#fff;font-weight:600}
+.tstats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:10px}
+.tstats > div{padding:12px 14px;border-radius:16px;background:#F6F9FA}
+.tstats span{display:block}.tstats b{font-family:var(--head);font-size:20px;font-weight:600}
+.more-link{align-self:center;display:inline-flex;padding:10px 18px;border-radius:999px;background:rgba(255,255,255,.85);color:var(--teal-d);text-decoration:none;font-size:14px;font-weight:500}
+.no-anim .mcard{animation:none}
+
+/* ผลตรวจรายไตรมาส */
+.qnow{position:relative;overflow:hidden;border-radius:24px;background:var(--navy);color:#fff;padding:22px 24px;box-shadow:0 18px 40px rgba(11,61,79,.25);display:flex;flex-wrap:wrap;gap:16px;align-items:center;justify-content:space-between}
+.qnow::before{content:"";position:absolute;width:280px;height:280px;right:-90px;top:-130px;border-radius:50%;background:radial-gradient(closest-side,rgba(124,139,255,.55),transparent)}
+.qnow > *{position:relative}
+.qbar{height:8px;border-radius:8px;background:rgba(255,255,255,.14);overflow:hidden}
+.qbar i{display:block;height:100%;border-radius:8px;background:linear-gradient(90deg,#7C8BFF,#B8C0FF);transform-origin:left;animation:grow 1s cubic-bezier(.2,.8,.2,1) both}
+.qcards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.qcard{text-align:left;font:inherit;color:var(--ink);background:#fff;border-radius:22px;padding:18px;display:flex;flex-direction:column;gap:10px;cursor:pointer;border:2px solid transparent;box-shadow:0 6px 18px rgba(11,61,79,.06);transition:transform .2s,box-shadow .25s,border-color .2s;animation:up .45s cubic-bezier(.2,.8,.2,1) both}
+.qcard.on{border-color:var(--qc);box-shadow:0 14px 30px rgba(11,61,79,.12);transform:translateY(-2px)}
+.qcard.now{background:linear-gradient(180deg,#F4F5FF,#fff)}
+.qcard:active{transform:scale(.96)}
+.qicon{width:40px;height:40px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:var(--qc);color:#fff;flex:none}
+.qcard.future .qicon{background:#F1F5F6;color:#A3B5BC}
+.qpill{align-self:flex-start;padding:4px 11px;border-radius:999px;font-size:12px;font-weight:600}
+.st-pass{background:var(--ok-bg);color:var(--ok-fg)}.st-fail,.st-missing{background:var(--bad-bg);color:var(--bad-fg)}
+.st-due{background:var(--ind-bg);color:var(--ind-fg)}.st-future,.st-na{background:#EEF3F5;color:var(--soft)}
+.qprev{display:flex;gap:8px}
+.qprev div{flex:1;padding:10px 8px;border-radius:14px;text-align:center;font-size:12px;font-weight:600}
+.fyb{height:34px;padding:0 14px;border:0;border-radius:10px;font:inherit;font-size:13px;cursor:pointer;background:transparent;color:var(--muted)}
+.fyb.on{background:var(--navy);color:#fff;font-weight:600}
+
+@media (max-width:1100px){.mcards{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:900px){
+  .hero2{padding:20px 18px 54px;gap:16px}
+  .hero-title{font-size:20px}
+  .mcards{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;margin:0 -14px;padding:4px 14px 10px;scrollbar-width:none}
+  .mcards::-webkit-scrollbar{display:none}
+  .mcard{flex:0 0 148px;scroll-snap-align:start}
+  .mval{font-size:23px}
+  .tstats{gap:8px}.tstats > div{padding:10px}.tstats b{font-size:17px}
+  .rtabs{width:100%;display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+  .qcards{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .qcard{padding:14px;border-radius:18px}
+  .qicon{width:34px;height:34px}
+  .qnow{padding:18px}
+}
